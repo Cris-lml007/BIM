@@ -2125,25 +2125,40 @@ function placeModelAt(position, targetNormal) {
     if (!arModel) return;
 
     const targetPosition = position.clone();
-
-    // Obtener la posición del ancla respecto al conjunto del modelo.
     const anchorProjectPosition = getAnchorPositionInProjectSpace();
 
-    // IMPORTANTE:
-    // No rotamos el modelo. Conservamos su orientación original.
     arModel.quaternion.identity();
 
-    // Calcular dónde está el ancla considerando la escala,
-    // pero sin aplicar ninguna rotación adicional.
-    const anchorOffset = anchorProjectPosition.clone()
-        .multiply(arModel.scale);
+    if (hasAnchorNormal && targetNormal) {
+        // Orientación original del ancla en coordenadas del proyecto.
+        const sourceNormal = anchorNormal.clone().normalize();
 
-    // Situar el modelo de modo que su punto de anclaje
-    // coincida exactamente con la posición objetivo.
+        const sourceOrientation = createStableOrientation(
+            sourceNormal,
+            new THREE.Vector3(0, 1, 0)
+        );
+
+        // Orientación deseada en el espacio AR.
+        const targetOrientation = createStableOrientation(
+            targetNormal,
+            new THREE.Vector3(0, 1, 0)
+        );
+
+        // Transformación entre ambas orientaciones.
+        arModel.quaternion.copy(targetOrientation)
+            .multiply(sourceOrientation.invert());
+    }
+
+    // Corregir posición para que el punto del ancla coincida
+    // exactamente con la posición objetivo.
+    const rotatedAnchor = anchorProjectPosition.clone()
+        .multiply(arModel.scale)
+        .applyQuaternion(arModel.quaternion);
+
     arModel.position.copy(targetPosition);
 
     if (hasAnchorPosition) {
-        arModel.position.sub(anchorOffset);
+        arModel.position.sub(rotatedAnchor);
     }
 
     arModel.visible = true;
@@ -2156,10 +2171,8 @@ function placeModelAt(position, targetNormal) {
         arRotationAxis.copy(targetNormal).normalize();
     }
 
-    console.log('Modelo colocado sin rotación adicional:', {
+    console.log('Modelo colocado:', {
         position: arModel.position,
-        anchorPosition: anchorProjectPosition,
-        targetPosition,
         normal: targetNormal,
         quaternion: arModel.quaternion
     });
