@@ -2085,45 +2085,72 @@ function getAnchorPositionInProjectSpace() {
 // COLOCAR MODELO DESDE LA POSE DE LA CÁMARA
 // =====================================================
 
-function placeModelAt(position, targetNormal) {
+function createStableOrientation(normal, worldUp = new THREE.Vector3(0, 1, 0)) {
+    const zAxis = normal.clone().normalize();
 
+    // Proyectar el eje vertical sobre el plano perpendicular a la normal.
+    let yAxis = worldUp.clone()
+        .addScaledVector(zAxis, -worldUp.dot(zAxis));
+
+    // Evitar problemas si la normal es prácticamente vertical.
+    if (yAxis.lengthSq() < 0.000001) {
+        const fallbackUp = new THREE.Vector3(0, 0, 1);
+
+        yAxis = fallbackUp.addScaledVector(
+            zAxis,
+            -fallbackUp.dot(zAxis)
+        );
+    }
+
+    yAxis.normalize();
+
+    // Construir una base ortogonal sin inclinación lateral.
+    const xAxis = new THREE.Vector3()
+        .crossVectors(yAxis, zAxis)
+        .normalize();
+
+    yAxis.crossVectors(zAxis, xAxis).normalize();
+
+    const rotationMatrix = new THREE.Matrix4().makeBasis(
+        xAxis,
+        yAxis,
+        zAxis
+    );
+
+    return new THREE.Quaternion()
+        .setFromRotationMatrix(rotationMatrix);
+}
+
+function placeModelAt(position, targetNormal) {
     if (!arModel) return;
 
     const targetPosition = position.clone();
     const anchorProjectPosition = getAnchorPositionInProjectSpace();
 
-    // -------------------------------------------------
-    // 1. RESTABLECER ROTACIÓN
-    // -------------------------------------------------
-
     arModel.quaternion.identity();
 
-    // -------------------------------------------------
-    // 2. ALINEAR LA NORMAL DEL ANCLAJE
-    // -------------------------------------------------
-
     if (hasAnchorNormal && targetNormal) {
-
+        // Orientación original del ancla en coordenadas del proyecto.
         const sourceNormal = anchorNormal.clone().normalize();
 
-        const destinationNormal = targetNormal.clone().normalize();
-
-        arRotationAxis.copy(destinationNormal);
-
-        const alignmentQuaternion = new THREE.Quaternion();
-
-        alignmentQuaternion.setFromUnitVectors(
+        const sourceOrientation = createStableOrientation(
             sourceNormal,
-            destinationNormal
+            new THREE.Vector3(0, 1, 0)
         );
 
-        arModel.quaternion.copy(alignmentQuaternion);
+        // Orientación deseada en el espacio AR.
+        const targetOrientation = createStableOrientation(
+            targetNormal,
+            new THREE.Vector3(0, 1, 0)
+        );
+
+        // Transformación entre ambas orientaciones.
+        arModel.quaternion.copy(targetOrientation)
+            .multiply(sourceOrientation.invert());
     }
 
-    // -------------------------------------------------
-    // 3. CALCULAR POSICIÓN DEL ANCLAJE
-    // -------------------------------------------------
-
+    // Corregir posición para que el punto del ancla coincida
+    // exactamente con la posición objetivo.
     const rotatedAnchor = anchorProjectPosition.clone()
         .multiply(arModel.scale)
         .applyQuaternion(arModel.quaternion);
@@ -2134,37 +2161,20 @@ function placeModelAt(position, targetNormal) {
         arModel.position.sub(rotatedAnchor);
     }
 
-    // -------------------------------------------------
-    // 4. ACTUALIZAR MODELO
-    // -------------------------------------------------
-
     arModel.visible = true;
-
     arModel.updateMatrixWorld(true);
 
     lastPlacedPosition = arModel.position.clone();
     lastPlacedQuaternion = arModel.quaternion.clone();
 
-    // -------------------------------------------------
-    // 5. ACTUALIZAR EJE DE ROTACIÓN
-    // -------------------------------------------------
-
     if (targetNormal) {
         arRotationAxis.copy(targetNormal).normalize();
     }
 
-    // -------------------------------------------------
-    // DEBUG
-    // -------------------------------------------------
-
-    console.log('📍 Modelo anclado mediante calibración manual:', {
-        anchorPosition: anchorPosition.toArray(),
-        anchorNormal: anchorNormal.toArray(),
-        targetPosition: targetPosition.toArray(),
-        targetNormal: targetNormal?.toArray() ?? null,
-        modelPosition: arModel.position.toArray(),
-        modelRotation: arModel.rotation.toArray(),
-        modelQuaternion: arModel.quaternion.toArray()
+    console.log('Modelo colocado:', {
+        position: arModel.position,
+        normal: targetNormal,
+        quaternion: arModel.quaternion
     });
 }
 
