@@ -71,7 +71,7 @@ let arReticle;
 // CALIBRACIÓN MANUAL DEL ANCLAJE AR
 // =====================================================
 
-const ANCHOR_DISTANCE = 5; // 50 centímetros
+const ANCHOR_DISTANCE = 0.5; // 50 centímetros
 
 // Última transformación de la cámara recibida desde WebXR.
 let latestViewerMatrix = null;
