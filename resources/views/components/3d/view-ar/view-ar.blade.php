@@ -853,6 +853,143 @@
     border-color: #2563eb;
 }
 
+/* =====================================================
+   CALIBRACIÓN MANUAL AR
+   ===================================================== */
+
+#ar-calibration-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 35;
+
+    display: none;
+    align-items: center;
+    justify-content: center;
+
+    pointer-events: none;
+}
+
+#ar-calibration-overlay.visible {
+    display: flex;
+}
+
+/* Cuadrado transparente de alineación */
+#ar-calibration-square {
+    width: clamp(100px, 30vw, 150px);
+    aspect-ratio: 1 / 1;
+
+    position: absolute;
+    left: 50%;
+    top: 50%;
+
+    transform: translate(-50%, -50%);
+
+    background: transparent;
+
+    border: 2px solid rgba(255, 255, 255, 0.95);
+
+    box-shadow:
+        0 0 0 1px rgba(0, 0, 0, 0.45),
+        0 0 14px rgba(255, 255, 255, 0.28);
+
+    pointer-events: none;
+}
+
+/* Pequeñas referencias en las esquinas */
+#ar-calibration-square::before,
+#ar-calibration-square::after {
+    content: '';
+
+    position: absolute;
+
+    width: 12px;
+    height: 12px;
+
+    border-color: #22c55e;
+    border-style: solid;
+}
+
+#ar-calibration-square::before {
+    top: -2px;
+    left: -2px;
+
+    border-width: 3px 0 0 3px;
+}
+
+#ar-calibration-square::after {
+    right: -2px;
+    bottom: -2px;
+
+    border-width: 0 3px 3px 0;
+}
+
+/* Botón de anclaje */
+#ar-anchor-model {
+    position: absolute;
+
+    left: 50%;
+    bottom: max(105px, calc(env(safe-area-inset-bottom) + 95px));
+
+    transform: translateX(-50%);
+
+    width: min(85vw, 300px);
+
+    padding: 13px 20px;
+
+    border: none;
+    border-radius: 12px;
+
+    background: #16a34a;
+    color: #fff;
+
+    font-size: 15px;
+    font-weight: 700;
+
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.4);
+
+    pointer-events: auto;
+    touch-action: manipulation;
+
+    transition:
+        background 0.2s ease,
+        transform 0.15s ease;
+}
+
+#ar-anchor-model:active {
+    transform: translateX(-50%) scale(0.96);
+    background: #15803d;
+}
+
+#ar-anchor-model:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+/* Instrucción superior */
+#ar-calibration-hint {
+    position: absolute;
+
+    top: max(70px, calc(env(safe-area-inset-top) + 60px));
+
+    left: 50%;
+    transform: translateX(-50%);
+
+    width: min(90vw, 340px);
+
+    padding: 10px 14px;
+
+    border-radius: 10px;
+
+    background: rgba(17, 17, 17, 0.82);
+    color: #fff;
+
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
+
+    pointer-events: none;
+}
+
     </style>
 {{-- Tarjeta de información --}}
 <div class="card card-outline card-primary">
@@ -887,7 +1024,29 @@ data-anchor-normal-z="{{ $currentAnchor['normal_z'] ?? 0 }}">
     <div id="ar-ui-container">
 
         <!-- TOASTS -->
-        <div id="ar-toast-container"></div>
+                <div id="ar-toast-container"></div>
+
+<!-- =====================================================
+     CALIBRACIÓN MANUAL DEL ANCLAJE AR
+     ===================================================== -->
+
+<div id="ar-calibration-overlay">
+
+    <div id="ar-calibration-hint">
+        Alinea el cuadrado de la pantalla con el cuadrado
+        impreso en el folleto y pulsa el botón.
+    </div>
+
+    <!-- Cuadrado transparente -->
+    <div id="ar-calibration-square"></div>
+
+    <!-- Botón de anclaje -->
+    <button type="button" id="ar-anchor-model">
+        <i class="bi bi-geo-alt-fill me-2"></i>
+        Anclar modelo
+    </button>
+
+</div>
 
         <!-- INDICADOR MODO SELECCIÓN BIM -->
         <div id="ar-bim-select-indicator" class="ar-bim-select-indicator">
@@ -1040,9 +1199,9 @@ data-anchor-normal-z="{{ $currentAnchor['normal_z'] ?? 0 }}">
             <div class="ar-panel-body">
                 <div class="ar-dpad-wrapper">
 
-                    <p id="ar-position-status" class="ar-position-status searching">
-                        🔍 Buscando superficie...
-                    </p>
+<p id="ar-position-status" class="ar-position-status searching">
+    📐 Esperando calibración manual
+</p>
 
                     <div class="ar-dpad">
                         <button type="button" class="ar-dpad-btn ar-dpad-up" data-direction="up"><i
@@ -1119,10 +1278,10 @@ data-anchor-normal-z="{{ $currentAnchor['normal_z'] ?? 0 }}">
                             Volver al anclaje original
                         </button>
 
-                        <button type="button" id="ar-relocate-model" class="ar-position-relocate-btn">
-                            <i class="bi bi-geo-alt me-2"></i>
-                            Reubicar en otra superficie
-                        </button>
+<button type="button" id="ar-relocate-model" class="ar-position-relocate-btn">
+    <i class="bi bi-geo-alt me-2"></i>
+    Volver a calibrar posición
+</button>
                     </div>
 
                 </div>
