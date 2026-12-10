@@ -4,6 +4,7 @@ namespace App\Livewire\App;
 
 use App\Models\Anchor;
 use App\Models\Project;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Livewire\Attributes\On;
 use Livewire\Component;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
@@ -36,6 +37,28 @@ class AnchorForm extends Component
         $this->project_id = $a->model->project_id;
         $this->hash_anchor = $a->hash;
     }
+
+public function getFlyer()
+{
+    $pdf = Pdf::setOptions([
+        'isHtml5ParserEnabled' => true,
+        'isRemoteEnabled' => true,
+    ])->loadView('pdf.ar-flyer', [
+        'qr' => $this->qr,
+    ]);
+
+    $pdf->setPaper('letter', 'portrait');
+
+    return response()->streamDownload(
+        function () use ($pdf) {
+            echo $pdf->output();
+        },
+        'bimnova-ar.pdf',
+        [
+            'Content-Type' => 'application/pdf',
+        ]
+    );
+}
 
 
 

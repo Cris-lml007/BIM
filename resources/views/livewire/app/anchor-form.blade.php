@@ -11,14 +11,12 @@
                         style="max-width: 250px;"
                     >
 
-                    <a
-                        href="{{ $qr }}"
-                        download="qr-{{ \Illuminate\Support\Str::slug($name ?: 'modelo') }}.png"
+                    <button wire:click="getFlyer"
                         class="btn btn-outline-primary"
                     >
                         <i class="fas fa-download mr-1"></i>
                         Descargar QR
-                    </a>
+                    </button>
                 @else
                     <div class="text-muted text-center">
                         <i class="fas fa-qrcode fa-4x mb-2"></i>

@@ -67,6 +67,19 @@ let camera;
 let arController;
 let arReticle;
 
+// =====================================================
+// CALIBRACIÓN MANUAL DEL ANCLAJE AR
+// =====================================================
+
+const ANCHOR_DISTANCE = 0.5; // 50 centímetros
+
+// Última transformación de la cámara recibida desde WebXR.
+let latestViewerMatrix = null;
+
+// Indica si el usuario está en el proceso de alineación.
+let calibrationVisible = false;
+let calibrationBusy = false;
+
 let hitTestSource = null;
 let hitTestSourceRequested = false;
 let hitTestEnabled = true;
@@ -269,42 +282,96 @@ function updateFabBadges() {
 }
 
 // =====================================================
-// HABILITAR / DESHABILITAR HIT-TEST
+// CALIBRACIÓN MANUAL: ACTIVAR / DESACTIVAR
 // =====================================================
 
-function disableHitTest() {
-    hitTestEnabled = false;
-    if (hitTestSource && typeof hitTestSource.cancel === 'function') {
-        try { hitTestSource.cancel(); } catch (e) { console.warn(e); }
-    }
-    hitTestSource = null;
-    if (arReticle) arReticle.visible = false;
-    modelPlaced = true;
+function showCalibrationUI() {
+    const overlay = document.getElementById('ar-calibration-overlay');
+
+    if (!overlay || !isAR) return;
+
+    calibrationVisible = true;
+    overlay.classList.add('visible');
+
     updatePositionStatusUI();
-    console.log('🔒 Hit-test desactivado (modelo colocado)');
+}
+
+function hideCalibrationUI() {
+    const overlay = document.getElementById('ar-calibration-overlay');
+
+    calibrationVisible = false;
+
+    if (overlay) {
+        overlay.classList.remove('visible');
+    }
+}
+
+function disableHitTest() {
+    // Conservamos el nombre para no alterar las llamadas existentes
+    // desde selección BIM e incidencias.
+    hitTestEnabled = false;
+
+    if (hitTestSource && typeof hitTestSource.cancel === 'function') {
+        try {
+            hitTestSource.cancel();
+        } catch (error) {
+            console.warn(error);
+        }
+    }
+
+    hitTestSource = null;
+
+    if (arReticle) {
+        arReticle.visible = false;
+    }
+
+    hideCalibrationUI();
+
+    modelPlaced = true;
+
+    updatePositionStatusUI();
+
+    console.log('🔒 Posición del modelo bloqueada');
 }
 
 function enableHitTest() {
+    // Ahora este método vuelve a activar la calibración manual,
+    // no un sistema de detección de superficies.
+
     if (bimSelectMode) setBimSelectMode(false);
-    if (incidentMode) setIncidentMode(false); // 🆕
+    if (incidentMode) setIncidentMode(false);
+
     hitTestEnabled = true;
     hitTestSource = null;
     hitTestSourceRequested = false;
     surfaceFoundNotified = false;
     modelPlaced = false;
+
+    if (arModel) {
+        arModel.visible = false;
+    }
+
+    showCalibrationUI();
+
     updatePositionStatusUI();
-    showToast('🔍 Buscando nueva superficie. Toca la pantalla para reubicar el modelo', 'info', 5000);
-    console.log('🔓 Hit-test reactivado (modo reubicar)');
+
+    showToast(
+        '📐 Alinea el cuadrado con el folleto y pulsa Anclar modelo',
+        'info',
+        6000
+    );
 }
 
 function updatePositionStatusUI() {
     const statusEl = document.getElementById('ar-position-status');
+
     if (!statusEl) return;
+
     if (modelPlaced) {
-        statusEl.textContent = '🔒 Posición bloqueada (hit-test desactivado)';
+        statusEl.textContent = '🔒 Modelo anclado';
         statusEl.classList.remove('searching');
     } else {
-        statusEl.textContent = '🔍 Buscando superficie...';
+        statusEl.textContent = '📐 Esperando calibración manual';
         statusEl.classList.add('searching');
     }
 }
@@ -1329,6 +1396,7 @@ async function initViewer() {
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local');
     container.appendChild(renderer.domElement);
 
     // CAMERA
@@ -1403,7 +1471,7 @@ async function initViewer() {
 
     // BOTÓN AR
     const arButton = ARButton.createButton(renderer, {
-        requiredFeatures: ['hit-test'],
+        requiredFeatures: [],
         optionalFeatures: ['dom-overlay'],
         domOverlay: { root: arUI }
     });
@@ -1427,6 +1495,7 @@ async function initViewer() {
     setupBimSelect();
     setupIncidentUI(); // 🆕
     setupGlobalUIGuard();
+    setupAnchorCalibration();
 
     updateFabBarHeightVar();
     window.addEventListener('resize', updateFabBarHeightVar);
@@ -1455,56 +1524,111 @@ async function initViewer() {
     arController.addEventListener('select', onARSelect);
     scene.add(arController);
 
-    // INICIO DE AR
-    renderer.xr.addEventListener('sessionstart', () => {
-        console.log('AR iniciado');
-        isAR = true;
-        hitTestSource = null;
-        hitTestSourceRequested = false;
-        hitTestEnabled = true;
-        modelPlaced = false;
-        surfaceFoundNotified = false;
-        lastPlacedPosition = null;
-        uiPointerActive = false;
+// =====================================================
+// INICIO DE AR
+// =====================================================
 
-        setBimSelectMode(false);
-        setIncidentMode(false); // 🆕
-        closeAllPanels();
+renderer.xr.addEventListener('sessionstart', () => {
 
-        if (arModel) arModel.visible = false;
+    console.log('AR iniciado');
 
-        if (opacitySlider) opacitySlider.value = Math.round(opacityValue * 100);
-        if (opacityText) opacityText.textContent = `${Math.round(opacityValue * 100)}%`;
-        if (arUI) arUI.style.display = 'block';
+    isAR = true;
 
-        updatePositionStatusUI();
-        updateIncidentBadge(); // 🆕
-        requestAnimationFrame(updateFabBarHeightVar);
+    hitTestSource = null;
+    hitTestSourceRequested = false;
+    hitTestEnabled = true;
 
-        showToast('🟢 Sesión AR iniciada. Buscando superficie...', 'info', 5000);
-    });
+    modelPlaced = false;
+    surfaceFoundNotified = false;
 
-    // FIN DE AR
-    renderer.xr.addEventListener('sessionend', async () => {
-        console.log('AR finalizado');
-        isAR = false;
-        hitTestSource = null;
-        hitTestSourceRequested = false;
-        hitTestEnabled = true;
-        modelPlaced = false;
-        surfaceFoundNotified = false;
-        uiPointerActive = false;
+    latestViewerMatrix = null;
 
-        setBimSelectMode(false);
-        setIncidentMode(false); // 🆕
-        await clearBimSelection(true);
-        hideIncidentForm(); // 🆕
-        closeAllPanels();
+    lastPlacedPosition = null;
+    lastPlacedQuaternion = null;
 
-        if (arReticle) arReticle.visible = false;
-        if (arUI) arUI.style.display = 'none';
-        if (arModel && loadedModels.size) arModel.visible = true;
-    });
+    calibrationBusy = false;
+
+    uiPointerActive = false;
+
+    setBimSelectMode(false);
+    setIncidentMode(false);
+
+    closeAllPanels();
+
+    if (arModel) {
+        arModel.visible = false;
+    }
+
+    if (opacitySlider) {
+        opacitySlider.value = Math.round(opacityValue * 100);
+    }
+
+    if (opacityText) {
+        opacityText.textContent = `${Math.round(opacityValue * 100)}%`;
+    }
+
+    if (arUI) {
+        arUI.style.display = 'block';
+    }
+
+    showCalibrationUI();
+
+    updatePositionStatusUI();
+    updateIncidentBadge();
+
+    requestAnimationFrame(updateFabBarHeightVar);
+
+    showToast(
+        '🟢 AR iniciado. Alinea el cuadrado con el folleto',
+        'info',
+        5000
+    );
+});
+
+// =====================================================
+// FIN DE AR
+// =====================================================
+
+renderer.xr.addEventListener('sessionend', async () => {
+
+    console.log('AR finalizado');
+
+    isAR = false;
+
+    hitTestSource = null;
+    hitTestSourceRequested = false;
+    hitTestEnabled = true;
+
+    modelPlaced = false;
+    surfaceFoundNotified = false;
+
+    latestViewerMatrix = null;
+
+    calibrationBusy = false;
+    uiPointerActive = false;
+
+    setBimSelectMode(false);
+    setIncidentMode(false);
+
+    await clearBimSelection(true);
+
+    hideIncidentForm();
+    hideCalibrationUI();
+
+    closeAllPanels();
+
+    if (arReticle) {
+        arReticle.visible = false;
+    }
+
+    if (arUI) {
+        arUI.style.display = 'none';
+    }
+
+    if (arModel && loadedModels.size) {
+        arModel.visible = true;
+    }
+});
 
     // ANIMATION LOOP
     renderer.setAnimationLoop((timestamp, frame) => {
@@ -1958,93 +2082,99 @@ function getAnchorPositionInProjectSpace() {
 }
 
 // =====================================================
-// COLOCAR MODELO ALINEADO CON LA NORMAL DEL ANCLAJE
+// COLOCAR MODELO DESDE LA POSE DE LA CÁMARA
 // =====================================================
 
-function placeModelAt(position) {
+function createStableOrientation(normal, worldUp = new THREE.Vector3(0, 1, 0)) {
+    const zAxis = normal.clone().normalize();
 
+    // Proyectar el eje vertical sobre el plano perpendicular a la normal.
+    let yAxis = worldUp.clone()
+        .addScaledVector(zAxis, -worldUp.dot(zAxis));
+
+    // Evitar problemas si la normal es prácticamente vertical.
+    if (yAxis.lengthSq() < 0.000001) {
+        const fallbackUp = new THREE.Vector3(0, 0, 1);
+
+        yAxis = fallbackUp.addScaledVector(
+            zAxis,
+            -fallbackUp.dot(zAxis)
+        );
+    }
+
+    yAxis.normalize();
+
+    // Construir una base ortogonal sin inclinación lateral.
+    const xAxis = new THREE.Vector3()
+        .crossVectors(yAxis, zAxis)
+        .normalize();
+
+    yAxis.crossVectors(zAxis, xAxis).normalize();
+
+    const rotationMatrix = new THREE.Matrix4().makeBasis(
+        xAxis,
+        yAxis,
+        zAxis
+    );
+
+    return new THREE.Quaternion()
+        .setFromRotationMatrix(rotationMatrix);
+}
+
+function placeModelAt(position, targetNormal) {
     if (!arModel) return;
 
     const targetPosition = position.clone();
     const anchorProjectPosition = getAnchorPositionInProjectSpace();
 
-    // -------------------------------------------------
-    // 1. RESTABLECER ROTACIÓN
-    // -------------------------------------------------
-
     arModel.quaternion.identity();
 
-    // -------------------------------------------------
-    // 2. ALINEAR NORMAL DEL ANCLAJE CON LA SUPERFICIE AR
-    // -------------------------------------------------
-
-    if (hasAnchorNormal && arReticle) {
-
-        // Dirección original guardada en el modelo IFC.
+    if (hasAnchorNormal && targetNormal) {
+        // Orientación original del ancla en coordenadas del proyecto.
         const sourceNormal = anchorNormal.clone().normalize();
 
-        // La normal de la superficie detectada por WebXR
-        // corresponde al eje Y local del retículo.
-        const targetNormal = new THREE.Vector3(0, 1, 0);
-
-        targetNormal.transformDirection(arReticle.matrix);
-        arRotationAxis.copy(targetNormal).normalize();
-
-        // Rotación necesaria para hacer coincidir ambas normales.
-        const alignmentQuaternion = new THREE.Quaternion();
-
-        alignmentQuaternion.setFromUnitVectors(
+        const sourceOrientation = createStableOrientation(
             sourceNormal,
-            targetNormal
+            new THREE.Vector3(0, 1, 0)
         );
 
-        arModel.quaternion.copy(alignmentQuaternion);
+        // Orientación deseada en el espacio AR.
+        const targetOrientation = createStableOrientation(
+            targetNormal,
+            new THREE.Vector3(0, 1, 0)
+        );
+
+        // Transformación entre ambas orientaciones.
+        arModel.quaternion.copy(targetOrientation)
+            .multiply(sourceOrientation.invert());
     }
 
-    // -------------------------------------------------
-    // 3. CORREGIR POSICIÓN DESPUÉS DE ROTAR
-    // -------------------------------------------------
-
-    // Aplicamos primero la escala y después la rotación
-    // al punto local del anclaje.
+    // Corregir posición para que el punto del ancla coincida
+    // exactamente con la posición objetivo.
     const rotatedAnchor = anchorProjectPosition.clone()
         .multiply(arModel.scale)
         .applyQuaternion(arModel.quaternion);
 
-    // El punto del anclaje debe coincidir exactamente
-    // con la posición detectada por el hit-test.
     arModel.position.copy(targetPosition);
 
     if (hasAnchorPosition) {
         arModel.position.sub(rotatedAnchor);
     }
 
-    // -------------------------------------------------
-    // 4. ACTUALIZAR MODELO
-    // -------------------------------------------------
-
     arModel.visible = true;
-
     arModel.updateMatrixWorld(true);
 
     lastPlacedPosition = arModel.position.clone();
     lastPlacedQuaternion = arModel.quaternion.clone();
 
-    // -------------------------------------------------
-    // DEBUG
-    // -------------------------------------------------
+    if (targetNormal) {
+        arRotationAxis.copy(targetNormal).normalize();
+    }
 
-    console.log('📍 Modelo colocado y alineado:', {
-        anchorPosition: anchorPosition.toArray(),
-        anchorNormal: anchorNormal.toArray(),
-        targetNormal: hasAnchorNormal
-            ? new THREE.Vector3(0, 1, 0)
-                .transformDirection(arReticle.matrix)
-                .toArray()
-            : null,
-        modelPosition: arModel.position.toArray(),
-        modelRotation: arModel.rotation.toArray(),
-        modelQuaternion: arModel.quaternion.toArray()
+    console.log('Modelo colocado:', {
+        position: arModel.position,
+        normal: targetNormal,
+        quaternion: arModel.quaternion
     });
 }
 
@@ -2265,6 +2395,183 @@ function setupMultipleModelLoading() {
 }
 
 // =====================================================
+// ANCLAR MODELO CON LA POSE ACTUAL DE LA CÁMARA
+// =====================================================
+
+function getCalibrationTransform() {
+
+    if (!latestViewerMatrix) {
+        throw new Error('Todavía no se ha recibido la posición de la cámara AR');
+    }
+
+    const cameraPosition = new THREE.Vector3();
+    const cameraQuaternion = new THREE.Quaternion();
+    const cameraScale = new THREE.Vector3();
+
+    latestViewerMatrix.decompose(
+        cameraPosition,
+        cameraQuaternion,
+        cameraScale
+    );
+
+    // Dirección hacia donde mira la cámara.
+    const forward = new THREE.Vector3(0, 0, -1)
+        .applyQuaternion(cameraQuaternion)
+        .normalize();
+
+    // La normal del plano impreso apunta hacia la cámara.
+    const targetNormal = forward.clone().negate().normalize();
+
+    // Posición de referencia a 50 cm delante de la cámara.
+    const targetPosition = cameraPosition.clone()
+        .addScaledVector(forward, ANCHOR_DISTANCE);
+
+    return {
+        cameraPosition,
+        cameraQuaternion,
+        targetPosition,
+        targetNormal
+    };
+}
+
+async function anchorModelFromCamera() {
+
+    if (!isAR) {
+        showToast('⚠️ Primero inicia la sesión AR', 'error');
+        return;
+    }
+
+    if (calibrationBusy) return;
+
+    if (!latestViewerMatrix) {
+        showToast('⚠️ Esperando la posición de la cámara...', 'error');
+        return;
+    }
+
+    if (modelLoading) {
+        showToast('⏳ El modelo todavía se está cargando', 'info');
+        return;
+    }
+
+    calibrationBusy = true;
+
+    const button = document.getElementById('ar-anchor-model');
+
+    if (button) {
+        button.disabled = true;
+        button.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Anclando...';
+    }
+
+    try {
+
+        const transform = getCalibrationTransform();
+
+        // Si el modelo ya está cargado, simplemente lo reposicionamos.
+        if (fragments.list.get(primaryModelId) && arModel) {
+
+            placeModelAt(
+                transform.targetPosition,
+                transform.targetNormal
+            );
+
+            setModelOpacity(opacityValue);
+
+            disableHitTest();
+
+            showToast(
+                '✅ Modelo anclado correctamente',
+                'success',
+                4000
+            );
+
+            return;
+        }
+
+        // -------------------------------------------------
+        // CARGAR MODELO PRINCIPAL SI TODAVÍA NO EXISTE
+        // -------------------------------------------------
+
+        const url = container.dataset.url;
+
+        if (!url) {
+            throw new Error('No se encontró la URL del modelo IFC');
+        }
+
+        showToast('📥 Cargando modelo IFC...', 'info', 8000);
+
+        await loadIfcModel(
+            url,
+            primaryModelId,
+            getModelDisplayName(primaryModelId)
+        );
+
+        if (!arModel) {
+            throw new Error('No se pudo inicializar el contenedor del modelo');
+        }
+
+        arModel.scale.set(1, 1, 1);
+
+        placeModelAt(
+            transform.targetPosition,
+            transform.targetNormal
+        );
+
+        setModelOpacity(opacityValue);
+
+        buildIncidentMarkers();
+        renderIncidentList();
+
+        disableHitTest();
+
+        showToast(
+            '✅ Modelo anclado. Ya puedes alejarte y explorar',
+            'success',
+            5000
+        );
+
+    } catch (error) {
+
+        console.error('❌ Error anclando modelo:', error);
+
+        showToast(
+            error.message || 'No se pudo anclar el modelo',
+            'error',
+            6000
+        );
+
+    } finally {
+
+        calibrationBusy = false;
+
+        if (button) {
+            button.disabled = false;
+            button.innerHTML = '<i class="bi bi-geo-alt-fill me-2"></i> Anclar modelo';
+        }
+    }
+}
+
+function setupAnchorCalibration() {
+
+    const button = document.getElementById('ar-anchor-model');
+
+    if (!button) {
+        console.warn('No se encontró el botón #ar-anchor-model');
+        return;
+    }
+
+    button.addEventListener('click', async (event) => {
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        await anchorModelFromCamera();
+
+    });
+}
+
+
+
+// =====================================================
 // SELECT EN AR
 // =====================================================
 
@@ -2355,116 +2662,38 @@ async function onARSelect() {
     }
 
     // =================================================
-    // MODO COLOCACIÓN (HIT-TEST)
+    // COLOCACIÓN
     // =================================================
-    if (!hitTestEnabled) return;
-    if (!arReticle || !arReticle.visible) return;
-
-    const position = new THREE.Vector3();
-    position.setFromMatrixPosition(arReticle.matrix);
-
-    // MODELO YA CARGADO → SOLO REPOSICIONAR (alineado al anclaje)
-    if (fragments.list.get(primaryModelId) && arModel) {
-        placeModelAt(position); // 🆕 aplica offset del anclaje
-        console.log('📍 Modelo reposicionado');
-        showToast(hasAnchorPosition ? '📍 Modelo reposicionado (alineado al anclaje)' : '📍 Modelo reposicionado', 'success');
-        disableHitTest();
-        return;
-    }
-
-    if (modelLoading) return;
-
-    const url = container.dataset.url;
-    if (!url) {
-        console.error('❌ No existe data-url en #viewer');
-        modelLoading = false;
-        showToast('❌ No se encontró la URL del modelo', 'error');
-        return;
-    }
-
-    // Cargar el modelo principal. Todos los modelos posteriores se agregan
-    // al mismo arModel y heredan su transformación sin reiniciar el hit-test.
-    try {
-        showToast('📥 Cargando modelo IFC...', 'info', 8000);
-        await loadIfcModel(url, primaryModelId, getModelDisplayName(primaryModelId));
-
-        if (arModel) {
-            arModel.scale.set(1, 1, 1);
-            placeModelAt(position);
-            setModelOpacity(opacityValue);
-
-            buildIncidentMarkers();
-            renderIncidentList();
-
-            console.log('✅ Modelo principal colocado en AR:', primaryModelId);
-            showToast(
-                hasAnchorPosition
-                    ? '📍 Modelo colocado en el anclaje. Puedes agregar otros modelos del proyecto.'
-                    : '📍 Modelo colocado. Puedes agregar otros modelos del proyecto.',
-                'success',
-                5000
-            );
-            disableHitTest();
-        }
-    } catch (error) {
-        console.error('❌ Error cargando IFC:', error);
-        modelLoading = false;
-        showToast(error.message || '❌ Error cargando el modelo IFC', 'error', 6000);
-    }
+    // La colocación ya no depende del evento select de WebXR.
+    // Se realiza exclusivamente desde el botón DOM Overlay.
+    return;
 }
 
 // =====================================================
-// HIT TEST
+// ACTUALIZAR POSE DE CÁMARA WEBXR
+// SIN HIT-TEST NI DETECCIÓN DE SUPERFICIES
 // =====================================================
 
 function updateAR(frame) {
-    if (!frame) return;
-    if (!hitTestEnabled) {
-        if (arReticle) arReticle.visible = false;
-        return;
-    }
+
+    if (!frame || !renderer) return;
 
     const referenceSpace = renderer.xr.getReferenceSpace();
-    const session = renderer.xr.getSession();
-    if (!referenceSpace || !session) return;
 
-    if (!hitTestSourceRequested) {
-        session.requestReferenceSpace('viewer')
-            .then((viewerSpace) => session.requestHitTestSource({ space: viewerSpace }))
-            .then((source) => {
-                if (!hitTestEnabled) {
-                    try { source.cancel(); } catch (e) {}
-                    return;
-                }
-                hitTestSource = source;
-            })
-            .catch((error) => console.error('Error creando Hit Test:', error));
+    if (!referenceSpace) return;
 
-        session.addEventListener('end', () => {
-            hitTestSourceRequested = false;
-            hitTestSource = null;
-            if (arReticle) arReticle.visible = false;
-        });
+    const viewerPose = frame.getViewerPose(referenceSpace);
 
-        hitTestSourceRequested = true;
-    }
+    if (!viewerPose) return;
 
-    if (hitTestSource) {
-        const hitTestResults = frame.getHitTestResults(hitTestSource);
-        if (hitTestResults.length) {
-            const hit = hitTestResults[0];
-            const pose = hit.getPose(referenceSpace);
-            if (pose) {
-                arReticle.visible = true;
-                arReticle.matrix.fromArray(pose.transform.matrix);
-                if (!surfaceFoundNotified) {
-                    surfaceFoundNotified = true;
-                    showToast('🎯 Superficie detectada. Toca la pantalla para colocar el modelo', 'success', 5000);
-                }
-            }
-        } else {
-            arReticle.visible = false;
-        }
+    // Guardar la transformación de la cámara en el espacio XR.
+    latestViewerMatrix = new THREE.Matrix4().fromArray(
+        viewerPose.transform.matrix
+    );
+
+    // El retículo anterior ya no participa en la colocación.
+    if (arReticle) {
+        arReticle.visible = false;
     }
 }
 
