@@ -575,6 +575,20 @@
              */
             modelRoot.updateMatrixWorld(true);
 
+const vertical = new THREE.Vector3(0, 0, 1)
+    .transformDirection(modelRoot.matrixWorld);
+
+const origin = new THREE.Vector3(0, 0, 0)
+    .applyMatrix4(modelRoot.matrixWorld);
+
+console.log('[AR Corte] Eje vertical mundial:', {
+    vertical: vertical.toArray(),
+    origin: origin.toArray(),
+    height: sectionHeight,
+    planeNormal: sectionPlaneWorld.normal.toArray(),
+    planeConstant: sectionPlaneWorld.constant,
+});
+
             sectionPlaneWorld
                 .copy(sectionPlaneLocal)
                 .applyMatrix4(modelRoot.matrixWorld);
