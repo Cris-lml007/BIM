@@ -99,6 +99,25 @@
 
         const trackingSmoothness = 18;
 
+        // ==========================================
+        // CORTE HORIZONTAL
+        // ==========================================
+
+        let sectionPlane = null;
+        let sectionEnabled = false;
+        let sectionProgress = 0;
+
+        let sectionMinY = 0;
+        let sectionMaxY = 0;
+        let sectionHeight = 0;
+
+        let sectionMaterials = [];
+        let sectionControls = null;
+
+        const sectionNormal = new THREE.Vector3(0, -1, 0);
+        const sectionPoint = new THREE.Vector3();
+        const sectionInverseMatrix = new THREE.Matrix4();
+
         function log(...args) {
             console.log('[AR Viewer]', ...args);
         }
@@ -187,6 +206,10 @@
             }
         }
 
+        // ==========================================
+        // INICIALIZACIÓN FRAGMENTS
+        // ==========================================
+
         async function initializeFragments() {
             if (fragments) return;
 
@@ -229,6 +252,10 @@
             log('Fragments inicializado.');
         }
 
+        // ==========================================
+        // ADJUNTAR MODELO
+        // ==========================================
+
         function attachLoadedModel(model) {
             if (!model || disposed || !modelRoot) return;
 
@@ -250,7 +277,11 @@
 
                 fragments?.core.update(true);
 
+                // Preparar los materiales para el corte.
+                initializeSectionCut();
+
                 setModelStatus('Modelo cargado');
+
                 log('Modelo adjuntado:', model.modelId);
             } catch (error) {
                 console.error('[AR Viewer] Error adjuntando modelo:', error);
@@ -307,13 +338,11 @@
             }
         }
 
+        // ==========================================
+        // JERARQUÍA DE ESCENA
+        // ==========================================
+
         function initializeSceneHierarchy() {
-            /*
-             * La raíz de seguimiento copia la transformación del anchor.
-             * El modelo no se agrega directamente al anchor porque así
-             * podemos suavizar el movimiento sin modificar el tracking
-             * original de MindAR.
-             */
             trackingRoot = new THREE.Group();
             trackingRoot.name = 'ARSmoothTrackingRoot';
             trackingRoot.visible = false;
@@ -360,6 +389,10 @@
             });
         }
 
+        // ==========================================
+        // INICIALIZACIÓN MINDAR
+        // ==========================================
+
         function initializeMindAR() {
             log('Inicializando MindAR...');
 
@@ -381,6 +414,9 @@
             );
 
             renderer.setClearColor(0x000000, 0);
+
+            // Necesario para que Three.js aplique clipping local.
+            renderer.localClippingEnabled = true;
 
             const hemisphereLight = new THREE.HemisphereLight(
                 0xffffff,
@@ -437,6 +473,444 @@
             return initializeFragments();
         }
 
+        // ==========================================
+        // CORTE: OBTENER DIMENSIONES DEL MODELO
+        // ==========================================
+
+        function getModelLocalBounds() {
+            if (!modelRoot || !loadedModel?.object) {
+                return null;
+            }
+
+            modelRoot.updateMatrixWorld(true);
+
+            const worldBox = new THREE.Box3().setFromObject(
+                loadedModel.object
+            );
+
+            if (worldBox.isEmpty()) {
+                return null;
+            }
+
+            const inverse = new THREE.Matrix4()
+                .copy(modelRoot.matrixWorld)
+                .invert();
+
+            const corners = [
+                new THREE.Vector3(worldBox.min.x, worldBox.min.y, worldBox.min.z),
+                new THREE.Vector3(worldBox.min.x, worldBox.min.y, worldBox.max.z),
+                new THREE.Vector3(worldBox.min.x, worldBox.max.y, worldBox.min.z),
+                new THREE.Vector3(worldBox.min.x, worldBox.max.y, worldBox.max.z),
+                new THREE.Vector3(worldBox.max.x, worldBox.min.y, worldBox.min.z),
+                new THREE.Vector3(worldBox.max.x, worldBox.min.y, worldBox.max.z),
+                new THREE.Vector3(worldBox.max.x, worldBox.max.y, worldBox.min.z),
+                new THREE.Vector3(worldBox.max.x, worldBox.max.y, worldBox.max.z),
+            ];
+
+            const localBox = new THREE.Box3();
+
+            corners.forEach((corner) => {
+                corner.applyMatrix4(inverse);
+                localBox.expandByPoint(corner);
+            });
+
+            return localBox;
+        }
+
+        // ==========================================
+        // CORTE: PREPARAR MATERIALES
+        // ==========================================
+
+        function initializeSectionCut() {
+            if (!loadedModel?.object || !renderer) return;
+
+            sectionMaterials = [];
+
+            const bounds = getModelLocalBounds();
+
+            if (!bounds || bounds.isEmpty()) {
+                log('No se pudieron obtener las dimensiones del modelo.');
+                return;
+            }
+
+            sectionMinY = bounds.min.y;
+            sectionMaxY = bounds.max.y;
+            sectionHeight = sectionMaxY - sectionMinY;
+
+            if (sectionHeight <= 0) {
+                log('La altura del modelo no es válida.');
+                return;
+            }
+
+            sectionPlane = new THREE.Plane();
+
+            // Normal hacia abajo: conserva la parte inferior.
+            sectionPlane.normal.copy(sectionNormal);
+
+            sectionProgress = 0;
+            sectionEnabled = false;
+
+            loadedModel.object.traverse((object) => {
+                if (!object.material) return;
+
+                const materials = Array.isArray(object.material)
+                    ? object.material
+                    : [object.material];
+
+                materials.forEach((material) => {
+                    if (!material || sectionMaterials.some(
+                        (entry) => entry.material === material
+                    )) {
+                        return;
+                    }
+
+                    sectionMaterials.push({
+                        material,
+                        originalClippingPlanes: material.clippingPlanes
+                            ? [...material.clippingPlanes]
+                            : null,
+                        originalClipIntersection: material.clipIntersection,
+                    });
+                });
+            });
+
+            log('Sistema de corte preparado:', {
+                minY: sectionMinY,
+                maxY: sectionMaxY,
+                height: sectionHeight,
+                materials: sectionMaterials.length,
+            });
+
+            createSectionControls();
+            updateSectionPlane();
+            updateSectionUI();
+        }
+
+        // ==========================================
+        // CORTE: APLICAR PLANO
+        // ==========================================
+
+        function updateSectionPlane() {
+            if (!sectionPlane || !modelRoot) return;
+
+            /*
+             * Progreso 0:
+             * Plano por encima del modelo.
+             *
+             * Progreso 100:
+             * Plano en la parte inferior.
+             *
+             * El lado superior del modelo se elimina.
+             */
+
+            const progress = sectionProgress / 100;
+
+            const epsilon = Math.max(sectionHeight * 0.001, 0.00001);
+
+            const cutHeight =
+                sectionMaxY + epsilon - (sectionHeight + epsilon) * progress;
+
+            sectionPoint.set(0, cutHeight, 0);
+
+            // Definición del plano en coordenadas locales del modelo.
+            sectionPlane.setFromNormalAndCoplanarPoint(
+                sectionNormal,
+                sectionPoint
+            );
+
+            // Convertir el plano a coordenadas mundiales.
+            modelRoot.updateMatrixWorld(true);
+
+            sectionPlane.applyMatrix4(modelRoot.matrixWorld);
+
+            sectionMaterials.forEach((entry) => {
+                const material = entry.material;
+
+                if (!material) return;
+
+                if (sectionEnabled) {
+                    const original = entry.originalClippingPlanes || [];
+
+                    material.clippingPlanes = [
+                        ...original.filter((plane) => plane !== sectionPlane),
+                        sectionPlane,
+                    ];
+                } else {
+                    material.clippingPlanes = entry.originalClippingPlanes
+                        ? [...entry.originalClippingPlanes]
+                        : [];
+                }
+
+                material.clipIntersection =
+                    entry.originalClipIntersection ?? false;
+
+                material.needsUpdate = true;
+            });
+        }
+
+        function enableSectionCut(enabled) {
+            sectionEnabled = Boolean(enabled);
+
+            if (!sectionPlane) {
+                log('El plano de corte todavía no está preparado.');
+                return;
+            }
+
+            updateSectionPlane();
+            updateSectionUI();
+
+            log('Corte horizontal:', sectionEnabled ? 'activado' : 'desactivado');
+        }
+
+        function setSectionProgress(value) {
+            const numericValue = Number(value);
+
+            sectionProgress = THREE.MathUtils.clamp(
+                Number.isFinite(numericValue) ? numericValue : 0,
+                0,
+                100
+            );
+
+            if (sectionEnabled) {
+                updateSectionPlane();
+            }
+
+            updateSectionUI();
+        }
+
+        function resetSectionCut() {
+            sectionProgress = 0;
+            sectionEnabled = false;
+
+            updateSectionPlane();
+            updateSectionUI();
+
+            log('Corte restablecido.');
+        }
+
+        // ==========================================
+        // CORTE: INTERFAZ
+        // ==========================================
+
+        function createSectionControls() {
+            if (!cameraScreen || sectionControls) return;
+
+            const panel = document.createElement('div');
+
+            panel.dataset.arSectionControls = '';
+
+            Object.assign(panel.style, {
+                position: 'absolute',
+                top: '75px',
+                right: '12px',
+                zIndex: '25',
+                width: 'min(230px, calc(100% - 24px))',
+                padding: '12px',
+                border: '1px solid rgba(255,255,255,.13)',
+                borderRadius: '12px',
+                background: 'rgba(27,29,34,.94)',
+                color: '#e5e7eb',
+                boxShadow: '0 5px 25px rgba(0,0,0,.3)',
+                backdropFilter: 'blur(12px)',
+                fontFamily: 'inherit',
+            });
+
+            const header = document.createElement('div');
+
+            Object.assign(header.style, {
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                marginBottom: '12px',
+            });
+
+            const title = document.createElement('strong');
+            title.textContent = 'Seccionado';
+
+            const toggleButton = document.createElement('button');
+            toggleButton.type = 'button';
+            toggleButton.textContent = 'Activar';
+
+            Object.assign(toggleButton.style, {
+                border: '1px solid rgba(245,158,11,.4)',
+                borderRadius: '6px',
+                padding: '6px 10px',
+                background: '#b97708',
+                color: '#fff',
+                fontSize: '12px',
+                cursor: 'pointer',
+            });
+
+            header.append(title, toggleButton);
+
+            const description = document.createElement('div');
+            description.textContent = 'Corte horizontal desde arriba hacia abajo';
+
+            Object.assign(description.style, {
+                marginBottom: '12px',
+                color: '#aab3c2',
+                fontSize: '11px',
+                lineHeight: '1.4',
+            });
+
+            const sliderHeader = document.createElement('div');
+
+            Object.assign(sliderHeader.style, {
+                display: 'flex',
+                justifyContent: 'space-between',
+                marginBottom: '5px',
+                fontSize: '11px',
+            });
+
+            const sliderLabel = document.createElement('span');
+            sliderLabel.textContent = 'Altura del corte';
+
+            const valueLabel = document.createElement('strong');
+            valueLabel.textContent = '0 %';
+
+            sliderHeader.append(sliderLabel, valueLabel);
+
+            const slider = document.createElement('input');
+
+            slider.type = 'range';
+            slider.min = '0';
+            slider.max = '100';
+            slider.step = '0.5';
+            slider.value = '0';
+            slider.disabled = true;
+
+            Object.assign(slider.style, {
+                width: '100%',
+                margin: '4px 0 10px',
+                accentColor: '#f59e0b',
+                cursor: 'pointer',
+            });
+
+            const sliderLabels = document.createElement('div');
+
+            Object.assign(sliderLabels.style, {
+                display: 'flex',
+                justifyContent: 'space-between',
+                color: '#9299a5',
+                fontSize: '10px',
+            });
+
+            const topLabel = document.createElement('span');
+            topLabel.textContent = 'Arriba';
+
+            const bottomLabel = document.createElement('span');
+            bottomLabel.textContent = 'Abajo';
+
+            sliderLabels.append(topLabel, bottomLabel);
+
+            const resetButton = document.createElement('button');
+
+            resetButton.type = 'button';
+            resetButton.textContent = 'Restablecer corte';
+
+            Object.assign(resetButton.style, {
+                width: '100%',
+                marginTop: '12px',
+                padding: '8px',
+                border: '1px solid rgba(255,255,255,.12)',
+                borderRadius: '6px',
+                background: '#353943',
+                color: '#fff',
+                fontSize: '11px',
+                cursor: 'pointer',
+            });
+
+            panel.append(
+                header,
+                description,
+                sliderHeader,
+                slider,
+                sliderLabels,
+                resetButton
+            );
+
+            cameraScreen.appendChild(panel);
+
+            toggleButton.addEventListener('click', () => {
+                enableSectionCut(!sectionEnabled);
+            });
+
+            slider.addEventListener('input', () => {
+                setSectionProgress(slider.value);
+            });
+
+            resetButton.addEventListener('click', resetSectionCut);
+
+            sectionControls = {
+                panel,
+                toggleButton,
+                slider,
+                valueLabel,
+                resetButton,
+            };
+
+            updateSectionUI();
+
+            log('Controles de corte creados.');
+        }
+
+        function updateSectionUI() {
+            if (!sectionControls) return;
+
+            const {
+                toggleButton,
+                slider,
+                valueLabel,
+            } = sectionControls;
+
+            toggleButton.textContent = sectionEnabled
+                ? 'Desactivar'
+                : 'Activar';
+
+            toggleButton.style.background = sectionEnabled
+                ? '#374151'
+                : '#b97708';
+
+            slider.disabled = !sectionEnabled;
+            slider.value = String(sectionProgress);
+
+            valueLabel.textContent = `${Math.round(sectionProgress)} %`;
+        }
+
+        function disposeSectionCut() {
+            sectionEnabled = false;
+
+            sectionMaterials.forEach((entry) => {
+                if (!entry.material) return;
+
+                entry.material.clippingPlanes =
+                    entry.originalClippingPlanes
+                        ? [...entry.originalClippingPlanes]
+                        : [];
+
+                entry.material.clipIntersection =
+                    entry.originalClipIntersection ?? false;
+
+                entry.material.needsUpdate = true;
+            });
+
+            sectionMaterials = [];
+
+            sectionPlane = null;
+            sectionMinY = 0;
+            sectionMaxY = 0;
+            sectionHeight = 0;
+            sectionProgress = 0;
+
+            sectionControls?.panel?.remove();
+            sectionControls = null;
+        }
+
+        // ==========================================
+        // SEGUIMIENTO SUAVIZADO
+        // ==========================================
+
         function updateSmoothedTracking() {
             if (
                 !anchor ||
@@ -455,10 +929,6 @@
 
             lastTrackingFrame = now;
 
-            /*
-             * Obtener la matriz mundial del anchor después de que MindAR
-             * haya actualizado la pose del marcador.
-             */
             anchor.group.updateMatrixWorld(true);
 
             anchor.group.matrixWorld.decompose(
@@ -467,10 +937,6 @@
                 trackingScale
             );
 
-            /*
-             * Primera detección: copiar directamente la pose para evitar
-             * que el modelo aparezca desplazándose desde el origen.
-             */
             if (!trackingPoseInitialized) {
                 trackingRoot.position.copy(trackingPosition);
                 trackingRoot.quaternion.copy(trackingQuaternion);
@@ -483,9 +949,6 @@
                 return;
             }
 
-            /*
-             * Suavizado exponencial independiente del frame rate.
-             */
             const alpha = 1 - Math.exp(
                 -trackingSmoothness * delta
             );
@@ -508,10 +971,13 @@
             trackingRoot.updateMatrixWorld(true);
         }
 
+        // ==========================================
+        // DIAGNÓSTICO
+        // ==========================================
+
         function diagnoseFragments() {
             if (!renderer || !loadedModel) return;
 
-            // Evitar generar mensajes excesivos en consola.
             if (!diagnoseFragments.lastLog) {
                 diagnoseFragments.lastLog = performance.now();
             }
@@ -527,12 +993,19 @@
                 modelAttached,
                 modelVisible: modelRoot?.visible,
                 trackingVisible: trackingRoot?.visible,
+                sectionEnabled,
+                sectionProgress,
+                sectionMaterials: sectionMaterials.length,
                 calls: renderer.info.render.calls,
                 triangles: renderer.info.render.triangles,
                 geometries: renderer.info.memory.geometries,
                 textures: renderer.info.memory.textures,
             });
         }
+
+        // ==========================================
+        // RENDERIZADO
+        // ==========================================
 
         function startRenderLoop() {
             if (!renderer || !scene || !camera) {
@@ -554,6 +1027,7 @@
                         } catch (error) {
                             if (!fragmentsErrorLogged) {
                                 fragmentsErrorLogged = true;
+
                                 console.error(
                                     '[AR Viewer] Error actualizando Fragments:',
                                     error
@@ -563,6 +1037,15 @@
                     }
 
                     updateSmoothedTracking();
+
+                    /*
+                     * El plano está definido en coordenadas mundiales.
+                     * Actualizarlo después del seguimiento para que
+                     * acompañe al modelo sin desplazarse.
+                     */
+                    if (sectionEnabled) {
+                        updateSectionPlane();
+                    }
 
                     renderer.render(scene, camera);
 
@@ -586,6 +1069,10 @@
             }
         }
 
+        // ==========================================
+        // RESIZE
+        // ==========================================
+
         function observeResize() {
             if (!renderer || !cameraContainer) return;
 
@@ -604,6 +1091,10 @@
 
             resizeObserver.observe(cameraContainer);
         }
+
+        // ==========================================
+        // INICIALIZACIÓN
+        // ==========================================
 
         async function initialize() {
             if (initialized || initializing) return;
@@ -639,6 +1130,10 @@
                 hideLoading();
             }
         }
+
+        // ==========================================
+        // INICIAR EXPERIENCIA
+        // ==========================================
 
         async function startExperience() {
             if (starting || running || disposed) return;
@@ -683,6 +1178,10 @@
             }
         }
 
+        // ==========================================
+        // DETENER EXPERIENCIA
+        // ==========================================
+
         async function stopExperience() {
             if (disposed) return;
 
@@ -716,6 +1215,10 @@
             log('Experiencia detenida.');
         }
 
+        // ==========================================
+        // LIBERAR RECURSOS
+        // ==========================================
+
         async function disposeViewer() {
             if (disposed) return;
 
@@ -727,6 +1230,9 @@
 
             resizeObserver?.disconnect();
             resizeObserver = null;
+
+            // Restaurar materiales antes de liberar Fragments.
+            disposeSectionCut();
 
             try {
                 if (loadedModel?.object?.parent) {
@@ -784,6 +1290,10 @@
             log('Recursos liberados.');
         }
 
+        // ==========================================
+        // EVENTOS
+        // ==========================================
+
         function handleStart() {
             startExperience();
         }
@@ -817,6 +1327,10 @@
 
         return instance;
     }
+
+    // ==========================================
+    // INICIALIZACIÓN DE VISUALIZADORES
+    // ==========================================
 
     function scanViewers() {
         document.querySelectorAll('[data-ar-viewer]').forEach((root) => {
@@ -882,9 +1396,10 @@
         });
     }
 
-    /*
-     * MutationObserver como respaldo para navegación dinámica.
-     */
+    // ==========================================
+    // MUTATION OBSERVER
+    // ==========================================
+
     if (!window.__bimnovaARViewerObserver) {
         window.__bimnovaARViewerObserver = new MutationObserver(() => {
             scanViewers();
