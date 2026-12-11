@@ -24,7 +24,7 @@ use App\Livewire\App\TrackingImages\Index;
 use App\Models\Tutorial;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-
+use App\Http\Controllers\ARViewerResourceController;
 
 Route::get('/', function () {
     $tutorials = Tutorial::where('is_active', true)
@@ -101,7 +101,21 @@ Route::prefix('/dashboard')->middleware('auth')->group(function () {
         Route::get('/ar/tracking-images/{trackingImage}/file',[ARTrackingImageController::class, 'show'])->name('app.project.ar.tracking-image');
 
         Route::livewire('/ar/developer','3d.ar-developer')->name('app.project.ar.developer');
-    });
+
+
+        // Dentro del grupo de proyecto:
+        Route::livewire(
+            '/ar/experience/{experience}',
+            '3d.ar-viewer'
+        )->name('app.project.ar.viewer');
+
+        Route::get(
+            '/ar/experience/{experience}/resource/{resource}',
+            [ARViewerResourceController::class, 'privateResource']
+        )
+            ->whereIn('resource', ['image', 'mind', 'frag'])
+            ->name('app.project.ar.viewer.resource');
+            });
 
     Route::get('/documents/{document}/view', [DocumentsController::class, 'view'])
         ->name('documents.view');
@@ -135,3 +149,8 @@ Route::get('/attachments/{id}', function ($id) {
     return response()->file($path);
 
 })->name('attachments.show');
+
+Route::get(
+    '/ar-resource/{hash}/{resource}',
+    [ARViewerResourceController::class, 'public']
+)->name('ar.viewer.public.resource');

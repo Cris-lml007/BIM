@@ -4,10 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 class ARExperience extends Model
 {
     protected $table = 'ar_experiences';
+
     protected $fillable = [
         'project_id',
         'tracking_image_id',
@@ -25,6 +27,7 @@ class ARExperience extends Model
         'visibility',
         'status',
         'mind_file',
+        'public_hash',
     ];
 
     protected function casts(): array
@@ -49,11 +52,20 @@ class ARExperience extends Model
 
     public function trackingImage(): BelongsTo
     {
-        return $this->belongsTo(ARTrackingImage::class);
+        return $this->belongsTo(ARTrackingImage::class, 'tracking_image_id');
     }
 
     public function model(): BelongsTo
     {
         return $this->belongsTo(Model3D::class, 'model_id');
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (ARExperience $experience) {
+            if (empty($experience->public_hash)) {
+                $experience->public_hash = Str::random(64);
+            }
+        });
     }
 }
