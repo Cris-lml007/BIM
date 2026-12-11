@@ -17,6 +17,15 @@
 
     const instances = new WeakMap();
 
+    /*
+     * Altura máxima del deslizador, expresada en unidades del IFC.
+     *
+     * El importador IFC de That Open trabaja normalmente en metros.
+     * Si el modelo utiliza otro rango de coordenadas, este valor
+     * será el único que tendremos que ajustar.
+     */
+    const SECTION_MAX_HEIGHT = 100;
+
     function initARViewer(root) {
         if (!root || instances.has(root)) return;
 
@@ -90,35 +99,61 @@
         let activeFragmentId = `experience-${experienceData.id || 'default'}`;
         let workerBlobUrl = null;
         let resizeObserver = null;
+
         let animationErrorLogged = false;
         let fragmentsErrorLogged = false;
+
+        /*
+         * ==========================================
+         * ESTADO DEL CORTE
+         * ==========================================
+         */
+
+        let sectionEnabled = false;
+        let sectionPanelVisible = false;
+
+        let sectionHeight = SECTION_MAX_HEIGHT;
+
+        /*
+         * El plano se define inicialmente en coordenadas
+         * locales del modelo IFC.
+         *
+         * Z es el eje vertical original del IFC.
+         *
+         * Normal (0, 0, -1):
+         * conserva el contenido situado debajo del plano.
+         */
+        const sectionPlaneLocal = new THREE.Plane(
+            new THREE.Vector3(0, 0, -1),
+            SECTION_MAX_HEIGHT
+        );
+
+        /*
+         * Este es el plano transformado a coordenadas mundiales.
+         * Es el mismo objeto que recibirán los materiales y Fragments.
+         */
+        const sectionPlaneWorld = new THREE.Plane(
+            new THREE.Vector3(0, 0, -1),
+            SECTION_MAX_HEIGHT
+        );
+
+        /*
+         * Materiales administrados por Fragments.
+         * No recorremos model.object ni sus geometrías.
+         */
+        const sectionMaterials = new Set();
+
+        let sectionToggleButton = null;
+        let sectionPanel = null;
+        let sectionSlider = null;
+        let sectionValueLabel = null;
+        let sectionCloseButton = null;
 
         const trackingPosition = new THREE.Vector3();
         const trackingQuaternion = new THREE.Quaternion();
         const trackingScale = new THREE.Vector3(1, 1, 1);
 
         const trackingSmoothness = 18;
-
-        // ==========================================
-        // ESTADO DEL CORTE HORIZONTAL
-        // ==========================================
-
-        let sectionPlane = null;
-        let sectionLocalPlane = null;
-
-        let sectionEnabled = false;
-        let sectionProgress = 0;
-
-        let sectionMinY = 0;
-        let sectionMaxY = 0;
-        let sectionHeight = 0;
-
-        let sectionMaterials = [];
-        let sectionControls = null;
-        let sectionBoundsAvailable = false;
-
-        const sectionNormal = new THREE.Vector3(0, -1, 0);
-        const sectionPoint = new THREE.Vector3();
 
         function log(...args) {
             console.log('[AR Viewer]', ...args);
@@ -208,9 +243,433 @@
             }
         }
 
-        // ==========================================
-        // FRAGMENTS
-        // ==========================================
+        /*
+         * ==========================================
+         * INTERFAZ DE CORTE
+         * ==========================================
+         */
+
+        function createSectionControls() {
+            if (sectionToggleButton) return;
+
+            const style = document.createElement('style');
+
+            style.dataset.arSectionStyles = '';
+
+            style.textContent = `
+                .ar-section-toggle {
+                    position: absolute;
+                    z-index: 35;
+                    right: 18px;
+                    top: 50%;
+                    transform: translateY(-50%);
+                    width: 50px;
+                    height: 50px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    border: 1px solid rgba(255,255,255,.2);
+                    border-radius: 15px;
+                    background: rgba(20,24,32,.88);
+                    color: #fff;
+                    box-shadow: 0 4px 18px rgba(0,0,0,.3);
+                    backdrop-filter: blur(12px);
+                    cursor: pointer;
+                    transition: background .2s, transform .2s;
+                }
+
+                .ar-section-toggle:active {
+                    transform: translateY(-50%) scale(.94);
+                }
+
+                .ar-section-toggle:disabled {
+                    opacity: .4;
+                    cursor: not-allowed;
+                }
+
+                .ar-section-toggle svg {
+                    width: 25px;
+                    height: 25px;
+                }
+
+                .ar-section-panel {
+                    position: absolute;
+                    z-index: 35;
+                    right: 18px;
+                    top: 50%;
+                    transform: translateY(-50%);
+                    width: 58px;
+                    height: 290px;
+                    padding: 12px 7px;
+                    display: none;
+                    flex-direction: column;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 10px;
+                    border: 1px solid rgba(255,255,255,.18);
+                    border-radius: 18px;
+                    background: rgba(20,24,32,.9);
+                    box-shadow: 0 4px 18px rgba(0,0,0,.35);
+                    backdrop-filter: blur(12px);
+                }
+
+                .ar-section-panel.is-visible {
+                    display: flex;
+                }
+
+                .ar-section-title {
+                    color: #fff;
+                    font-size: 10px;
+                    font-weight: 700;
+                    letter-spacing: .5px;
+                    text-transform: uppercase;
+                }
+
+                .ar-section-slider {
+                    appearance: slider-vertical;
+                    -webkit-appearance: slider-vertical;
+                    writing-mode: vertical-lr;
+                    direction: rtl;
+                    width: 28px;
+                    height: 205px;
+                    margin: 0;
+                    padding: 0;
+                    cursor: pointer;
+                    accent-color: #f59e0b;
+                    background: transparent;
+                }
+
+                .ar-section-slider::-webkit-slider-runnable-track {
+                    width: 5px;
+                    border-radius: 10px;
+                    background: rgba(255,255,255,.25);
+                }
+
+                .ar-section-slider::-webkit-slider-thumb {
+                    -webkit-appearance: none;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 50%;
+                    background: #f59e0b;
+                    border: 3px solid #fff;
+                    box-shadow: 0 2px 8px rgba(0,0,0,.35);
+                }
+
+                .ar-section-slider::-moz-range-track {
+                    width: 5px;
+                    border-radius: 10px;
+                    background: rgba(255,255,255,.25);
+                }
+
+                .ar-section-slider::-moz-range-thumb {
+                    width: 15px;
+                    height: 15px;
+                    border-radius: 50%;
+                    background: #f59e0b;
+                    border: 3px solid #fff;
+                    box-shadow: 0 2px 8px rgba(0,0,0,.35);
+                }
+
+                .ar-section-value {
+                    color: #f59e0b;
+                    font-size: 11px;
+                    font-weight: 700;
+                    white-space: nowrap;
+                }
+
+                .ar-section-close {
+                    width: 30px;
+                    height: 30px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    border: 0;
+                    border-radius: 9px;
+                    background: rgba(255,255,255,.12);
+                    color: #fff;
+                    cursor: pointer;
+                }
+
+                .ar-section-close svg {
+                    width: 17px;
+                    height: 17px;
+                }
+
+                @media (max-width: 480px) {
+                    .ar-section-toggle {
+                        right: 12px;
+                        width: 46px;
+                        height: 46px;
+                    }
+
+                    .ar-section-panel {
+                        right: 12px;
+                        height: 270px;
+                    }
+                }
+            `;
+
+            root.appendChild(style);
+
+            sectionToggleButton = document.createElement('button');
+
+            sectionToggleButton.type = 'button';
+            sectionToggleButton.className = 'ar-section-toggle';
+            sectionToggleButton.disabled = true;
+            sectionToggleButton.title = 'Corte del modelo';
+            sectionToggleButton.setAttribute(
+                'aria-label',
+                'Mostrar herramienta de corte'
+            );
+
+            sectionToggleButton.innerHTML = `
+                <svg viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <circle cx="6" cy="6" r="3"></circle>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <path d="M8.12 8.12 20 20"></path>
+                    <path d="M14.8 9.2 20 4"></path>
+                    <path d="m8.12 15.88 3.2-3.2"></path>
+                </svg>
+            `;
+
+            sectionPanel = document.createElement('div');
+            sectionPanel.className = 'ar-section-panel';
+
+            sectionPanel.innerHTML = `
+                <div class="ar-section-title">Corte</div>
+
+                <input
+                    class="ar-section-slider"
+                    type="range"
+                    min="0"
+                    max="1000"
+                    step="1"
+                    value="1000"
+                    aria-label="Altura del corte"
+                >
+
+                <div class="ar-section-value">100.0 m</div>
+
+                <button
+                    type="button"
+                    class="ar-section-close"
+                    title="Ocultar corte"
+                    aria-label="Ocultar herramienta de corte"
+                >
+                    <svg viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round">
+                        <path d="m18 6-12 12"></path>
+                        <path d="m6 6 12 12"></path>
+                    </svg>
+                </button>
+            `;
+
+            root.appendChild(sectionToggleButton);
+            root.appendChild(sectionPanel);
+
+            sectionSlider = sectionPanel.querySelector(
+                '.ar-section-slider'
+            );
+
+            sectionValueLabel = sectionPanel.querySelector(
+                '.ar-section-value'
+            );
+
+            sectionCloseButton = sectionPanel.querySelector(
+                '.ar-section-close'
+            );
+
+            sectionSlider.addEventListener('input', () => {
+                const value = Number(sectionSlider.value);
+
+                sectionHeight =
+                    (value / 1000) * SECTION_MAX_HEIGHT;
+
+                updateSectionPlane();
+                updateSectionValue();
+
+                /*
+                 * El ciclo de renderizado ya ejecuta
+                 * fragments.core.update() continuamente.
+                 * No enviamos una petición adicional por cada movimiento.
+                 */
+            });
+
+            sectionToggleButton.addEventListener('click', () => {
+                showSectionPanel();
+            });
+
+            sectionCloseButton.addEventListener('click', () => {
+                hideSectionPanel();
+            });
+
+            updateSectionValue();
+
+            log('Controles de corte creados.');
+        }
+
+        function updateSectionValue() {
+            if (!sectionValueLabel) return;
+
+            sectionValueLabel.textContent =
+                `${sectionHeight.toFixed(1)} m`;
+        }
+
+        function showSectionPanel() {
+            if (!loadedModel || disposed) return;
+
+            sectionPanelVisible = true;
+
+            sectionPanel?.classList.add('is-visible');
+            sectionToggleButton?.classList.add('d-none');
+
+            setSectionEnabled(true);
+
+            log('Herramienta de corte activada.');
+        }
+
+        function hideSectionPanel() {
+            sectionPanelVisible = false;
+
+            sectionPanel?.classList.remove('is-visible');
+            sectionToggleButton?.classList.remove('d-none');
+
+            setSectionEnabled(false);
+
+            log('Herramienta de corte ocultada.');
+        }
+
+        /*
+         * ==========================================
+         * THAT OPEN - SISTEMA NATIVO DE CORTE
+         * ==========================================
+         */
+
+        function updateSectionPlane() {
+            if (!modelRoot) return;
+
+            /*
+             * Actualizamos el plano en coordenadas locales IFC.
+             *
+             * n = (0, 0, -1)
+             * d = altura
+             *
+             * Se conserva la parte inferior del edificio.
+             */
+            sectionPlaneLocal.set(
+                new THREE.Vector3(0, 0, -1),
+                sectionHeight
+            );
+
+            /*
+             * Transformamos el plano a coordenadas mundiales.
+             * Esto respeta modelRoot, coordinateRoot y trackingRoot.
+             */
+            modelRoot.updateMatrixWorld(true);
+
+            sectionPlaneWorld
+                .copy(sectionPlaneLocal)
+                .applyMatrix4(modelRoot.matrixWorld);
+        }
+
+        function applySectionToMaterial(material) {
+            if (!material) return;
+
+            /*
+             * El plano visual se aplica a los materiales
+             * que administra Fragments.
+             *
+             * No recorremos el Object3D del modelo.
+             */
+            if (!('clippingPlanes' in material)) return;
+
+            material.clippingPlanes = sectionEnabled
+                ? [sectionPlaneWorld]
+                : [];
+
+            material.needsUpdate = true;
+        }
+
+        function setSectionEnabled(enabled) {
+            sectionEnabled = !!enabled;
+
+            updateSectionPlane();
+
+            for (const material of sectionMaterials) {
+                applySectionToMaterial(material);
+            }
+
+            if (loadedModel) {
+                /*
+                 * Fragments recibe los planos activos mediante
+                 * getClippingPlanesEvent.
+                 */
+                try {
+                    fragments?.core.update(true);
+                } catch (error) {
+                    console.warn(
+                        '[AR Viewer] No se pudo actualizar el corte:',
+                        error
+                    );
+                }
+            }
+        }
+
+        function registerFragmentsMaterial(material) {
+            if (!material) return;
+
+            sectionMaterials.add(material);
+
+            applySectionToMaterial(material);
+        }
+
+        function registerFragmentsMaterials() {
+            if (!fragments) return;
+
+            /*
+             * Se registra antes de cargar el modelo.
+             * Así recibimos los materiales a medida que
+             * Fragments los incorpora.
+             */
+            fragments.core.models.materials.list.onItemSet.add(
+                ({ value }) => {
+                    registerFragmentsMaterial(value);
+                }
+            );
+
+            log('Registro de materiales de corte preparado.');
+        }
+
+        function configureModelClipping(model) {
+            if (!model) return;
+
+            /*
+             * API nativa de That Open Fragments.
+             *
+             * El worker recibe los planos activos del modelo.
+             */
+            model.getClippingPlanesEvent = () => {
+                return sectionEnabled
+                    ? [sectionPlaneWorld]
+                    : [];
+            };
+
+            log('Evento nativo de clipping configurado.');
+        }
+
+        /*
+         * ==========================================
+         * FRAGMENTS
+         * ==========================================
+         */
 
         async function initializeFragments() {
             if (fragments) return;
@@ -243,13 +702,10 @@
 
             await fragments.init(workerBlobUrl);
 
-            fragments.list.onItemSet.add(({ value }) => {
-                if (!value || disposed) return;
-
-                if (value.modelId === activeFragmentId) {
-                    attachLoadedModel(value);
-                }
-            });
+            /*
+             * Registrar los materiales antes de cargar el FRAG.
+             */
+            registerFragmentsMaterials();
 
             log('Fragments inicializado.');
         }
@@ -271,52 +727,46 @@
                 loadedModel = model;
                 modelAttached = true;
 
-const box = model.box;
+                /*
+                 * Configurar clipping después de que el modelo
+                 * esté cargado y adjuntado a su jerarquía AR.
+                 */
+                configureModelClipping(model);
 
-console.log('[AR Viewer] Inspección FRAG:', {
-    boxMin: box?.min?.toArray?.(),
-    boxMax: box?.max?.toArray?.(),
-    boxSize: box?.getSize?.(new THREE.Vector3()).toArray(),
-    objectPosition: model.object.position.toArray(),
-    objectRotation: model.object.rotation.toArray(),
-    objectScale: model.object.scale.toArray(),
-    objectChildren: model.object.children.length,
-    clippingEvent: typeof model.getClippingPlanesEvent,
-});
+                updateSectionPlane();
 
                 modelRoot.updateMatrixWorld(true);
 
-                fragments?.core.update(true);
+                /*
+                 * Habilitar recorte local del renderer.
+                 */
+                renderer.localClippingEnabled = true;
 
-                // Crear primero los controles y luego preparar el plano.
-                initializeSectionCut();
+                /*
+                 * Habilitar el botón de tijeras.
+                 */
+                if (sectionToggleButton) {
+                    sectionToggleButton.disabled = false;
+                }
+
+                /*
+                 * Actualizar los materiales que ya estén registrados.
+                 */
+                for (const material of sectionMaterials) {
+                    applySectionToMaterial(material);
+                }
+
+                fragments?.core.update(true);
 
                 setModelStatus('Modelo cargado');
 
-(async () => {
-    try {
-        const ids = await model.getItemsIdsWithGeometry();
-
-        console.log('[AR Viewer] Elementos con geometría:', ids.length);
-
-        const sampleIds = ids.slice(0, 8);
-        const boxes = await model.getBoxes(sampleIds);
-
-        console.log('[AR Viewer] Prueba de cajas:', boxes.map((box, index) => ({
-            localId: sampleIds[index],
-            min: box.min.toArray(),
-            max: box.max.toArray(),
-            size: box.getSize(new THREE.Vector3()).toArray(),
-        })));
-    } catch (error) {
-        console.error('[AR Viewer] Error consultando cajas:', error);
-    }
-})();
-
-
                 log('Modelo adjuntado:', model.modelId);
             } catch (error) {
-                console.error('[AR Viewer] Error adjuntando modelo:', error);
+                console.error(
+                    '[AR Viewer] Error adjuntando modelo:',
+                    error
+                );
+
                 throw error;
             }
         }
@@ -350,15 +800,20 @@ console.log('[AR Viewer] Inspección FRAG:', {
 
                 log('FRAG descargado:', buffer.byteLength, 'bytes');
 
-                await fragments.core.load(buffer, {
+                /*
+                 * IMPORTANTE:
+                 * core.load devuelve directamente el modelo cargado.
+                 *
+                 * Evitamos consultar fragments.list.get() antes
+                 * de que el worker haya terminado de registrar el modelo.
+                 */
+                const model = await fragments.core.load(buffer, {
                     modelId: activeFragmentId,
                 });
 
-                const model = fragments.list.get(activeFragmentId);
-
                 if (!model) {
                     throw new Error(
-                        'Fragments terminó la carga, pero no se encontró el modelo.'
+                        'Fragments terminó la carga, pero no devolvió el modelo.'
                     );
                 }
 
@@ -370,11 +825,19 @@ console.log('[AR Viewer] Inspección FRAG:', {
             }
         }
 
-        // ==========================================
-        // JERARQUÍA DE ESCENA
-        // ==========================================
+        /*
+         * ==========================================
+         * JERARQUÍA DE ESCENA
+         * ==========================================
+         */
 
         function initializeSceneHierarchy() {
+            /*
+             * La raíz de seguimiento copia la transformación del anchor.
+             * El modelo no se agrega directamente al anchor porque así
+             * podemos suavizar el movimiento sin modificar el tracking
+             * original de MindAR.
+             */
             trackingRoot = new THREE.Group();
             trackingRoot.name = 'ARSmoothTrackingRoot';
             trackingRoot.visible = false;
@@ -384,7 +847,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             coordinateRoot = new THREE.Group();
             coordinateRoot.name = 'ARCoordinateRoot';
 
+            /*
+             * Conversión de IFC Z-up al espacio de MindAR.
+             */
             coordinateRoot.rotation.x = Math.PI / 2;
+
             coordinateRoot.scale.setScalar(
                 1 / experienceData.planeWidth
             );
@@ -421,9 +888,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             });
         }
 
-        // ==========================================
-        // MINDAR
-        // ==========================================
+        /*
+         * ==========================================
+         * MINDAR
+         * ==========================================
+         */
 
         function initializeMindAR() {
             log('Inicializando MindAR...');
@@ -446,6 +915,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             );
 
             renderer.setClearColor(0x000000, 0);
+
+            /*
+             * Activar clipping local para los materiales
+             * administrados por Fragments.
+             */
             renderer.localClippingEnabled = true;
 
             const hemisphereLight = new THREE.HemisphereLight(
@@ -503,516 +977,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             return initializeFragments();
         }
 
-        // ==========================================
-        // CORTE: CONTROLES
-        // ==========================================
-
-        function createSectionControls() {
-            if (!cameraScreen || sectionControls) return;
-
-            const panel = document.createElement('div');
-
-            panel.dataset.arSectionControls = '';
-
-            Object.assign(panel.style, {
-                position: 'fixed',
-                top: '90px',
-                right: '12px',
-                zIndex: '100',
-                width: 'min(230px, calc(100% - 24px))',
-                padding: '12px',
-                border: '1px solid rgba(255,255,255,.16)',
-                borderRadius: '12px',
-                background: 'rgba(27,29,34,.96)',
-                color: '#e5e7eb',
-                boxShadow: '0 5px 25px rgba(0,0,0,.35)',
-                backdropFilter: 'blur(12px)',
-                fontFamily: 'inherit',
-                pointerEvents: 'auto',
-            });
-
-            const header = document.createElement('div');
-
-            Object.assign(header.style, {
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '12px',
-            });
-
-            const title = document.createElement('strong');
-            title.textContent = 'Seccionado';
-
-            Object.assign(title.style, {
-                fontSize: '14px',
-            });
-
-            const toggleButton = document.createElement('button');
-
-            toggleButton.type = 'button';
-            toggleButton.textContent = 'Activar';
-
-            Object.assign(toggleButton.style, {
-                border: '1px solid rgba(245,158,11,.4)',
-                borderRadius: '6px',
-                padding: '7px 11px',
-                background: '#b97708',
-                color: '#fff',
-                fontSize: '12px',
-                cursor: 'pointer',
-            });
-
-            header.append(title, toggleButton);
-
-            const description = document.createElement('div');
-
-            description.textContent =
-                'Corte horizontal desde arriba hacia abajo';
-
-            Object.assign(description.style, {
-                marginBottom: '12px',
-                color: '#aab3c2',
-                fontSize: '11px',
-                lineHeight: '1.4',
-            });
-
-            const sliderHeader = document.createElement('div');
-
-            Object.assign(sliderHeader.style, {
-                display: 'flex',
-                justifyContent: 'space-between',
-                marginBottom: '5px',
-                fontSize: '11px',
-            });
-
-            const sliderLabel = document.createElement('span');
-            sliderLabel.textContent = 'Altura del corte';
-
-            const valueLabel = document.createElement('strong');
-            valueLabel.textContent = '0 %';
-
-            sliderHeader.append(sliderLabel, valueLabel);
-
-            const slider = document.createElement('input');
-
-            slider.type = 'range';
-            slider.min = '0';
-            slider.max = '100';
-            slider.step = '0.5';
-            slider.value = '0';
-            slider.disabled = true;
-
-            Object.assign(slider.style, {
-                display: 'block',
-                width: '100%',
-                margin: '4px 0 10px',
-                accentColor: '#f59e0b',
-                cursor: 'pointer',
-            });
-
-            const sliderLabels = document.createElement('div');
-
-            Object.assign(sliderLabels.style, {
-                display: 'flex',
-                justifyContent: 'space-between',
-                color: '#9299a5',
-                fontSize: '10px',
-            });
-
-            const topLabel = document.createElement('span');
-            topLabel.textContent = 'Arriba';
-
-            const bottomLabel = document.createElement('span');
-            bottomLabel.textContent = 'Abajo';
-
-            sliderLabels.append(topLabel, bottomLabel);
-
-            const resetButton = document.createElement('button');
-
-            resetButton.type = 'button';
-            resetButton.textContent = 'Restablecer corte';
-
-            Object.assign(resetButton.style, {
-                width: '100%',
-                marginTop: '12px',
-                padding: '8px',
-                border: '1px solid rgba(255,255,255,.12)',
-                borderRadius: '6px',
-                background: '#353943',
-                color: '#fff',
-                fontSize: '11px',
-                cursor: 'pointer',
-            });
-
-            const help = document.createElement('div');
-
-            help.textContent = 'Activa el corte para mover el plano.';
-
-            Object.assign(help.style, {
-                marginTop: '9px',
-                color: '#9299a5',
-                fontSize: '10px',
-            });
-
-            panel.append(
-                header,
-                description,
-                sliderHeader,
-                slider,
-                sliderLabels,
-                resetButton,
-                help
-            );
-
-            cameraScreen.appendChild(panel);
-
-            toggleButton.addEventListener('click', () => {
-                if (!sectionBoundsAvailable) {
-                    log('El corte todavía no tiene dimensiones disponibles.');
-                    return;
-                }
-
-                enableSectionCut(!sectionEnabled);
-            });
-
-            slider.addEventListener('input', () => {
-                setSectionProgress(slider.value);
-            });
-
-            resetButton.addEventListener('click', resetSectionCut);
-
-            sectionControls = {
-                panel,
-                toggleButton,
-                slider,
-                valueLabel,
-                resetButton,
-                help,
-            };
-
-            updateSectionUI();
-
-            log('Controles de corte creados.');
-        }
-
-        function updateSectionUI() {
-            if (!sectionControls) return;
-
-            const {
-                toggleButton,
-                slider,
-                valueLabel,
-                help,
-            } = sectionControls;
-
-            toggleButton.textContent = sectionEnabled
-                ? 'Desactivar'
-                : 'Activar';
-
-            toggleButton.style.background = sectionEnabled
-                ? '#374151'
-                : '#b97708';
-
-            toggleButton.disabled = !sectionBoundsAvailable;
-
-            slider.disabled = !sectionEnabled || !sectionBoundsAvailable;
-            slider.value = String(sectionProgress);
-
-            valueLabel.textContent = `${Math.round(sectionProgress)} %`;
-
-            if (!sectionBoundsAvailable) {
-                help.textContent =
-                    'Esperando las dimensiones del modelo para habilitar el corte.';
-            } else if (sectionEnabled) {
-                help.textContent =
-                    'Desliza para bajar el plano y descubrir el interior.';
-            } else {
-                help.textContent = 'Activa el corte para mover el plano.';
-            }
-        }
-
-        // ==========================================
-        // CORTE: LÍMITES DEL MODELO
-        // ==========================================
-
-        function getModelLocalBounds() {
-            if (!modelRoot || !loadedModel?.object) {
-                return null;
-            }
-
-            modelRoot.updateMatrixWorld(true);
-
-            const worldBox = new THREE.Box3().setFromObject(
-                loadedModel.object
-            );
-
-            if (worldBox.isEmpty()) {
-                return null;
-            }
-
-            const inverse = new THREE.Matrix4()
-                .copy(modelRoot.matrixWorld)
-                .invert();
-
-            const corners = [
-                new THREE.Vector3(worldBox.min.x, worldBox.min.y, worldBox.min.z),
-                new THREE.Vector3(worldBox.min.x, worldBox.min.y, worldBox.max.z),
-                new THREE.Vector3(worldBox.min.x, worldBox.max.y, worldBox.min.z),
-                new THREE.Vector3(worldBox.min.x, worldBox.max.y, worldBox.max.z),
-                new THREE.Vector3(worldBox.max.x, worldBox.min.y, worldBox.min.z),
-                new THREE.Vector3(worldBox.max.x, worldBox.min.y, worldBox.max.z),
-                new THREE.Vector3(worldBox.max.x, worldBox.max.y, worldBox.min.z),
-                new THREE.Vector3(worldBox.max.x, worldBox.max.y, worldBox.max.z),
-            ];
-
-            const localBox = new THREE.Box3();
-
-            corners.forEach((corner) => {
-                corner.applyMatrix4(inverse);
-                localBox.expandByPoint(corner);
-            });
-
-            return localBox;
-        }
-
-        // ==========================================
-        // CORTE: INICIALIZACIÓN
-        // ==========================================
-
-        function initializeSectionCut() {
-            if (!loadedModel?.object || !renderer) return;
-
-            // El panel se crea incluso si los límites no están disponibles.
-            createSectionControls();
-
-            sectionMaterials = [];
-            sectionBoundsAvailable = false;
-
-            const bounds = getModelLocalBounds();
-
-            if (!bounds || bounds.isEmpty()) {
-                log('No se pudieron obtener las dimensiones del modelo.');
-
-                updateSectionUI();
-                return;
-            }
-
-            sectionMinY = bounds.min.y;
-            sectionMaxY = bounds.max.y;
-            sectionHeight = sectionMaxY - sectionMinY;
-
-            if (!Number.isFinite(sectionHeight) || sectionHeight <= 0) {
-                log('La altura del modelo no es válida.');
-
-                updateSectionUI();
-                return;
-            }
-
-            sectionLocalPlane = new THREE.Plane();
-            sectionPlane = new THREE.Plane();
-
-            sectionProgress = 0;
-            sectionEnabled = false;
-
-            loadedModel.object.traverse((object) => {
-                if (!object.material) return;
-
-                const materials = Array.isArray(object.material)
-                    ? object.material
-                    : [object.material];
-
-                materials.forEach((material) => {
-                    if (
-                        !material ||
-                        sectionMaterials.some(
-                            (entry) => entry.material === material
-                        )
-                    ) {
-                        return;
-                    }
-
-                    sectionMaterials.push({
-                        material,
-                        originalClippingPlanes: material.clippingPlanes
-                            ? [...material.clippingPlanes]
-                            : null,
-                        originalClipIntersection: material.clipIntersection,
-                    });
-                });
-            });
-
-            sectionBoundsAvailable = true;
-
-            log('Sistema de corte preparado:', {
-                minY: sectionMinY,
-                maxY: sectionMaxY,
-                height: sectionHeight,
-                materials: sectionMaterials.length,
-            });
-
-            updateSectionPlane();
-            updateSectionUI();
-        }
-
-        // ==========================================
-        // CORTE: ACTUALIZACIÓN DEL PLANO
-        // ==========================================
-
-        function updateSectionPlane() {
-            if (
-                !sectionLocalPlane ||
-                !sectionPlane ||
-                !modelRoot ||
-                !sectionBoundsAvailable
-            ) {
-                return;
-            }
-
-            const progress = sectionProgress / 100;
-
-            const epsilon = Math.max(
-                sectionHeight * 0.001,
-                0.00001
-            );
-
-            /*
-             * 0 %: plano por encima del modelo.
-             * 100 %: plano en la parte inferior.
-             *
-             * La normal (0,-1,0) conserva la parte inferior
-             * y elimina progresivamente la parte superior.
-             */
-
-            const cutHeight =
-                sectionMaxY + epsilon -
-                (sectionHeight + epsilon) * progress;
-
-            sectionPoint.set(0, cutHeight, 0);
-
-            // Plano original en coordenadas locales del modelo.
-            sectionLocalPlane.setFromNormalAndCoplanarPoint(
-                sectionNormal,
-                sectionPoint
-            );
-
-            // Actualizar la matriz mundial del modelo.
-            modelRoot.updateMatrixWorld(true);
-
-            // Copiar siempre desde el plano local original.
-            // Así evitamos transformar repetidamente el mismo plano.
-            sectionPlane.copy(sectionLocalPlane);
-
-            // Transformar una sola vez a coordenadas mundiales.
-            sectionPlane.applyMatrix4(modelRoot.matrixWorld);
-
-            sectionMaterials.forEach((entry) => {
-                const material = entry.material;
-
-                if (!material) return;
-
-                if (sectionEnabled) {
-                    const original = entry.originalClippingPlanes || [];
-
-                    material.clippingPlanes = [
-                        ...original.filter(
-                            (plane) => plane !== sectionPlane
-                        ),
-                        sectionPlane,
-                    ];
-                } else {
-                    material.clippingPlanes =
-                        entry.originalClippingPlanes
-                            ? [...entry.originalClippingPlanes]
-                            : [];
-                }
-
-                material.clipIntersection =
-                    entry.originalClipIntersection ?? false;
-
-                material.needsUpdate = true;
-            });
-        }
-
-        function enableSectionCut(enabled) {
-            if (!sectionBoundsAvailable) {
-                log('No se puede activar el corte: dimensiones no disponibles.');
-                return;
-            }
-
-            sectionEnabled = Boolean(enabled);
-
-            updateSectionPlane();
-            updateSectionUI();
-
-            log(
-                'Corte horizontal:',
-                sectionEnabled ? 'activado' : 'desactivado'
-            );
-        }
-
-        function setSectionProgress(value) {
-            const numericValue = Number(value);
-
-            sectionProgress = THREE.MathUtils.clamp(
-                Number.isFinite(numericValue) ? numericValue : 0,
-                0,
-                100
-            );
-
-            if (sectionEnabled) {
-                updateSectionPlane();
-            }
-
-            updateSectionUI();
-        }
-
-        function resetSectionCut() {
-            sectionProgress = 0;
-            sectionEnabled = false;
-
-            updateSectionPlane();
-            updateSectionUI();
-
-            log('Corte restablecido.');
-        }
-
-        function disposeSectionCut() {
-            sectionEnabled = false;
-
-            sectionMaterials.forEach((entry) => {
-                if (!entry.material) return;
-
-                entry.material.clippingPlanes =
-                    entry.originalClippingPlanes
-                        ? [...entry.originalClippingPlanes]
-                        : [];
-
-                entry.material.clipIntersection =
-                    entry.originalClipIntersection ?? false;
-
-                entry.material.needsUpdate = true;
-            });
-
-            sectionMaterials = [];
-
-            sectionPlane = null;
-            sectionLocalPlane = null;
-
-            sectionMinY = 0;
-            sectionMaxY = 0;
-            sectionHeight = 0;
-
-            sectionProgress = 0;
-            sectionBoundsAvailable = false;
-
-            sectionControls?.panel?.remove();
-            sectionControls = null;
-        }
-
-        // ==========================================
-        // SEGUIMIENTO SUAVIZADO
-        // ==========================================
+        /*
+         * ==========================================
+         * SEGUIMIENTO SUAVIZADO
+         * ==========================================
+         */
 
         function updateSmoothedTracking() {
             if (
@@ -1074,9 +1043,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             trackingRoot.updateMatrixWorld(true);
         }
 
-        // ==========================================
-        // DIAGNÓSTICO
-        // ==========================================
+        /*
+         * ==========================================
+         * DIAGNÓSTICO
+         * ==========================================
+         */
 
         function diagnoseFragments() {
             if (!renderer || !loadedModel) return;
@@ -1097,9 +1068,8 @@ console.log('[AR Viewer] Inspección FRAG:', {
                 modelVisible: modelRoot?.visible,
                 trackingVisible: trackingRoot?.visible,
                 sectionEnabled,
-                sectionProgress,
-                sectionBoundsAvailable,
-                sectionMaterials: sectionMaterials.length,
+                sectionPanelVisible,
+                sectionHeight,
                 calls: renderer.info.render.calls,
                 triangles: renderer.info.render.triangles,
                 geometries: renderer.info.memory.geometries,
@@ -1107,9 +1077,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             });
         }
 
-        // ==========================================
-        // RENDERIZADO
-        // ==========================================
+        /*
+         * ==========================================
+         * RENDERIZADO
+         * ==========================================
+         */
 
         function startRenderLoop() {
             if (!renderer || !scene || !camera) {
@@ -1142,8 +1114,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
 
                     updateSmoothedTracking();
 
-                    // Actualizar el plano después del seguimiento.
-                    if (sectionEnabled) {
+                    /*
+                     * El plano mundial debe seguir la transformación
+                     * del marcador AR.
+                     */
+                    if (sectionEnabled && modelRoot) {
                         updateSectionPlane();
                     }
 
@@ -1169,9 +1144,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             }
         }
 
-        // ==========================================
-        // RESIZE
-        // ==========================================
+        /*
+         * ==========================================
+         * REDIMENSIONADO
+         * ==========================================
+         */
 
         function observeResize() {
             if (!renderer || !cameraContainer) return;
@@ -1192,9 +1169,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             resizeObserver.observe(cameraContainer);
         }
 
-        // ==========================================
-        // INICIALIZACIÓN
-        // ==========================================
+        /*
+         * ==========================================
+         * INICIALIZACIÓN
+         * ==========================================
+         */
 
         async function initialize() {
             if (initialized || initializing) return;
@@ -1204,6 +1183,8 @@ console.log('[AR Viewer] Inspección FRAG:', {
 
             try {
                 validateExperience();
+
+                createSectionControls();
 
                 showLoading('Inicializando motor AR...');
 
@@ -1231,9 +1212,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             }
         }
 
-        // ==========================================
-        // INICIAR EXPERIENCIA
-        // ==========================================
+        /*
+         * ==========================================
+         * INICIO DE EXPERIENCIA
+         * ==========================================
+         */
 
         async function startExperience() {
             if (starting || running || disposed) return;
@@ -1278,9 +1261,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             }
         }
 
-        // ==========================================
-        // DETENER EXPERIENCIA
-        // ==========================================
+        /*
+         * ==========================================
+         * DETENER EXPERIENCIA
+         * ==========================================
+         */
 
         async function stopExperience() {
             if (disposed) return;
@@ -1296,6 +1281,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
 
             if (trackingRoot) trackingRoot.visible = false;
             if (modelRoot) modelRoot.visible = false;
+
+            /*
+             * Desactivar el corte al salir de la experiencia.
+             */
+            hideSectionPanel();
 
             if (cameraStarted && mindarThree) {
                 try {
@@ -1315,9 +1305,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
             log('Experiencia detenida.');
         }
 
-        // ==========================================
-        // LIBERAR RECURSOS
-        // ==========================================
+        /*
+         * ==========================================
+         * LIBERAR RECURSOS
+         * ==========================================
+         */
 
         async function disposeViewer() {
             if (disposed) return;
@@ -1331,8 +1323,6 @@ console.log('[AR Viewer] Inspección FRAG:', {
             resizeObserver?.disconnect();
             resizeObserver = null;
 
-            disposeSectionCut();
-
             try {
                 if (loadedModel?.object?.parent) {
                     loadedModel.object.parent.remove(
@@ -1341,6 +1331,8 @@ console.log('[AR Viewer] Inspección FRAG:', {
                 }
 
                 loadedModel = null;
+
+                sectionMaterials.clear();
 
                 if (components) {
                     components.dispose();
@@ -1361,6 +1353,17 @@ console.log('[AR Viewer] Inspección FRAG:', {
                 renderer.setAnimationLoop(null);
                 renderer.dispose();
             }
+
+            sectionToggleButton?.remove();
+            sectionPanel?.remove();
+
+            root.querySelector('[data-ar-section-styles]')?.remove();
+
+            sectionToggleButton = null;
+            sectionPanel = null;
+            sectionSlider = null;
+            sectionValueLabel = null;
+            sectionCloseButton = null;
 
             components = null;
             fragments = null;
@@ -1386,12 +1389,17 @@ console.log('[AR Viewer] Inspección FRAG:', {
             trackingPoseInitialized = false;
             lastTrackingFrame = 0;
 
+            sectionEnabled = false;
+            sectionPanelVisible = false;
+
             log('Recursos liberados.');
         }
 
-        // ==========================================
-        // EVENTOS
-        // ==========================================
+        /*
+         * ==========================================
+         * EVENTOS
+         * ==========================================
+         */
 
         function handleStart() {
             startExperience();
@@ -1427,9 +1435,11 @@ console.log('[AR Viewer] Inspección FRAG:', {
         return instance;
     }
 
-    // ==========================================
-    // DETECTAR VISUALIZADORES
-    // ==========================================
+    /*
+     * ==========================================
+     * DETECTAR VISUALIZADORES
+     * ==========================================
+     */
 
     function scanViewers() {
         document.querySelectorAll('[data-ar-viewer]').forEach((root) => {
@@ -1438,6 +1448,12 @@ console.log('[AR Viewer] Inspección FRAG:', {
             }
         });
     }
+
+    /*
+     * ==========================================
+     * LIMPIEZA DE VISUALIZADORES
+     * ==========================================
+     */
 
     function cleanupViewers() {
         document.querySelectorAll('[data-ar-viewer]').forEach((root) => {
@@ -1449,6 +1465,12 @@ console.log('[AR Viewer] Inspección FRAG:', {
             }
         });
     }
+
+    /*
+     * ==========================================
+     * EVENTOS LIVEWIRE
+     * ==========================================
+     */
 
     if (!window.__bimnovaARViewerEventsRegistered) {
         window.__bimnovaARViewerEventsRegistered = true;
@@ -1495,9 +1517,9 @@ console.log('[AR Viewer] Inspección FRAG:', {
         });
     }
 
-    // ==========================================
-    // MUTATION OBSERVER
-    // ==========================================
+    /*
+     * MutationObserver como respaldo para navegación dinámica.
+     */
 
     if (!window.__bimnovaARViewerObserver) {
         window.__bimnovaARViewerObserver = new MutationObserver(() => {
