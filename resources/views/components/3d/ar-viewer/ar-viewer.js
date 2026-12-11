@@ -741,6 +741,13 @@ console.log('BOX MANAGER PROTOTYPE:', Object.getOwnPropertyNames(
 ));
 
 console.log('BBOX MANAGER:', model._boxManager);
+
+const box = await model._boxManager.getMergedBox();
+
+console.log('MERGED BOX:', box);
+console.log('MIN:', box?.min);
+console.log('MAX:', box?.max);
+console.log('SIZE:', box?.getSize(new THREE.Vector3()));
                 /*
                  * Configurar clipping después de que el modelo
                  * esté cargado y adjuntado a su jerarquía AR.
