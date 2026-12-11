@@ -727,6 +727,11 @@
                 loadedModel = model;
                 modelAttached = true;
 
+console.log('MODEL:', model);
+console.log('BOX:', model.box);
+console.log('OBJECT:', model.object);
+console.log('MODEL KEYS:', Object.keys(model));
+
                 /*
                  * Configurar clipping después de que el modelo
                  * esté cargado y adjuntado a su jerarquía AR.
