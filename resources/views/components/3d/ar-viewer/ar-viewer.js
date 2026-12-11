@@ -300,6 +300,18 @@ function initARViewer(root) {
     }
 
     function attachLoadedModel(model) {
+        console.log('[AR Viewer] ATTACH: función ejecutada', model);
+
+console.log('[AR Viewer] ATTACH: referencias', {
+    modelRoot: typeof modelRoot,
+    coordinateRoot: typeof coordinateRoot,
+    THREE: typeof THREE,
+    object: model?.object,
+    isObject3D: model?.object?.isObject3D
+});
+
+
+
         if (!modelRoot || !camera) {
             throw new Error('El ancla del modelo todavía no está preparada.');
         }
@@ -370,6 +382,48 @@ if (object3D?.isObject3D) {
         fragments.core.update(true);
 
         setModelStatus('Modelo BIM cargado.');
+
+try {
+    modelRoot.updateMatrixWorld(true);
+
+    const object3D = model?.object;
+
+    if (!object3D?.isObject3D) {
+        console.error('[AR Viewer] El modelo no contiene un Object3D válido.');
+        return;
+    }
+
+    const bounds = new THREE.Box3().setFromObject(object3D);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+
+    console.log('[AR Viewer] GEOMETRÍA:', {
+        visible: object3D.visible,
+        parent: object3D.parent?.name,
+        children: object3D.children.length,
+        position: object3D.position.toArray(),
+        rotation: object3D.rotation.toArray(),
+        scale: object3D.scale.toArray(),
+        bounds: {
+            min: bounds.min.toArray(),
+            max: bounds.max.toArray(),
+            size: size.toArray(),
+            center: center.toArray()
+        },
+        coordinateRoot: {
+            position: coordinateRoot.position.toArray(),
+            rotation: coordinateRoot.rotation.toArray(),
+            scale: coordinateRoot.scale.toArray()
+        },
+        modelRoot: {
+            position: modelRoot.position.toArray(),
+            rotation: modelRoot.rotation.toArray(),
+            scale: modelRoot.scale.toArray()
+        }
+    });
+} catch (error) {
+    console.error('[AR Viewer] Error en diagnóstico:', error);
+}
     }
 
     // =========================================================
