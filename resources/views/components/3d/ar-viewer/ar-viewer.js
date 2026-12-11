@@ -424,6 +424,57 @@ try {
 } catch (error) {
     console.error('[AR Viewer] Error en diagnóstico:', error);
 }
+
+try {
+    modelRoot.updateMatrixWorld(true);
+
+    const object3D = model.object;
+
+    const bounds = new THREE.Box3().setFromObject(object3D);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+
+    const diagnostic = {
+        visible: object3D.visible,
+        children: object3D.children.length,
+
+        position: object3D.position.toArray(),
+        rotation: object3D.rotation.toArray(),
+        quaternion: object3D.quaternion.toArray(),
+        scale: object3D.scale.toArray(),
+
+        worldPosition: object3D.getWorldPosition(
+            new THREE.Vector3()
+        ).toArray(),
+
+        bounds: {
+            min: bounds.min.toArray(),
+            max: bounds.max.toArray(),
+            size: size.toArray(),
+            center: center.toArray()
+        },
+
+        coordinateRoot: {
+            position: coordinateRoot.position.toArray(),
+            rotation: coordinateRoot.rotation.toArray(),
+            scale: coordinateRoot.scale.toArray()
+        },
+
+        modelRoot: {
+            position: modelRoot.position.toArray(),
+            rotation: modelRoot.rotation.toArray(),
+            scale: modelRoot.scale.toArray()
+        }
+    };
+
+    console.log(
+        '[AR Viewer] GEOMETRÍA COMPLETA:',
+        JSON.stringify(diagnostic, null, 2)
+    );
+
+} catch (error) {
+    console.error('[AR Viewer] Error diagnóstico:', error);
+}
     }
 
     // =========================================================
