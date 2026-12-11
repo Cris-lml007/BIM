@@ -261,11 +261,11 @@
 
                     <div class="col-md-3">
                         <div class="card text-center shadow-sm rounded-4 py-3 border-0">
-                            <h3 class="fw-bold">{{ $usersUsed }} / {{ $maxUsers * $maxProjects }}</h3>
+                            <h3 class="fw-bold">{{ $usersUsed-1 }} / {{ $maxUsers * $maxProjects }}</h3>
                             <h6 class="text-secondary"> {{ $maxUsers }} Miembros por proyecto</h6>
                             <small
-                                class="fw-bold {{ $usersUsed >= $maxUsers * $maxProjects ? 'text-danger' : 'text-success' }}">
-                                {{ $usersUsed >= $maxUsers * $maxProjects ? 'Límite alcanzado' : 'En uso' }}
+                                class="fw-bold {{ $usersUsed-1 >= $maxUsers * $maxProjects ? 'text-danger' : 'text-success' }}">
+                                {{ $usersUsed-1 >= $maxUsers * $maxProjects ? 'Límite alcanzado' : 'En uso' }}
                             </small>
                         </div>
                     </div>
