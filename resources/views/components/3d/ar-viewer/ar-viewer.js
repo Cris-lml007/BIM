@@ -293,6 +293,27 @@ console.log('[AR Viewer] Inspección FRAG:', {
 
                 setModelStatus('Modelo cargado');
 
+(async () => {
+    try {
+        const ids = await model.getItemsIdsWithGeometry();
+
+        console.log('[AR Viewer] Elementos con geometría:', ids.length);
+
+        const sampleIds = ids.slice(0, 8);
+        const boxes = await model.getBoxes(sampleIds);
+
+        console.log('[AR Viewer] Prueba de cajas:', boxes.map((box, index) => ({
+            localId: sampleIds[index],
+            min: box.min.toArray(),
+            max: box.max.toArray(),
+            size: box.getSize(new THREE.Vector3()).toArray(),
+        })));
+    } catch (error) {
+        console.error('[AR Viewer] Error consultando cajas:', error);
+    }
+})();
+
+
                 log('Modelo adjuntado:', model.modelId);
             } catch (error) {
                 console.error('[AR Viewer] Error adjuntando modelo:', error);
