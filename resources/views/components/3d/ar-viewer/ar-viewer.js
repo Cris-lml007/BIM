@@ -732,6 +732,9 @@ console.log('BOX:', model.box);
 console.log('OBJECT:', model.object);
 console.log('MODEL KEYS:', Object.keys(model));
 
+console.log('BBOX:', model._bbox);
+console.log('BOX MANAGER:', model._boxManager);
+console.log('BOX MANAGER KEYS:', Object.keys(model._boxManager ?? {}));
                 /*
                  * Configurar clipping después de que el modelo
                  * esté cargado y adjuntado a su jerarquía AR.
