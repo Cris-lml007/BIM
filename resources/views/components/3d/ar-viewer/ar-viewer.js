@@ -271,6 +271,19 @@
                 loadedModel = model;
                 modelAttached = true;
 
+const box = model.box;
+
+console.log('[AR Viewer] Inspección FRAG:', {
+    boxMin: box?.min?.toArray?.(),
+    boxMax: box?.max?.toArray?.(),
+    boxSize: box?.getSize?.(new THREE.Vector3()).toArray(),
+    objectPosition: model.object.position.toArray(),
+    objectRotation: model.object.rotation.toArray(),
+    objectScale: model.object.scale.toArray(),
+    objectChildren: model.object.children.length,
+    clippingEvent: typeof model.getClippingPlanesEvent,
+});
+
                 modelRoot.updateMatrixWorld(true);
 
                 fragments?.core.update(true);
