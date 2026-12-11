@@ -124,7 +124,7 @@
          * conserva el contenido situado debajo del plano.
          */
         const sectionPlaneLocal = new THREE.Plane(
-            new THREE.Vector3(0, 0, -1),
+            new THREE.Vector3(0, -1, 0),
             SECTION_MAX_HEIGHT
         );
 
@@ -133,7 +133,7 @@
          * Es el mismo objeto que recibirán los materiales y Fragments.
          */
         const sectionPlaneWorld = new THREE.Plane(
-            new THREE.Vector3(0, 0, -1),
+            new THREE.Vector3(0, -1, 0),
             SECTION_MAX_HEIGHT
         );
 
@@ -565,7 +565,7 @@
              * Se conserva la parte inferior del edificio.
              */
             sectionPlaneLocal.set(
-                new THREE.Vector3(0, 0, -1),
+                new THREE.Vector3(0, -1, 0),
                 sectionHeight
             );
 
@@ -574,20 +574,6 @@
              * Esto respeta modelRoot, coordinateRoot y trackingRoot.
              */
             modelRoot.updateMatrixWorld(true);
-
-const vertical = new THREE.Vector3(0, 0, 1)
-    .transformDirection(modelRoot.matrixWorld);
-
-const origin = new THREE.Vector3(0, 0, 0)
-    .applyMatrix4(modelRoot.matrixWorld);
-
-console.log('[AR Corte] Eje vertical mundial:', {
-    vertical: vertical.toArray(),
-    origin: origin.toArray(),
-    height: sectionHeight,
-    planeNormal: sectionPlaneWorld.normal.toArray(),
-    planeConstant: sectionPlaneWorld.constant,
-});
 
             sectionPlaneWorld
                 .copy(sectionPlaneLocal)
