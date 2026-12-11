@@ -447,84 +447,53 @@ function initARViewer(root) {
     // CARGA FRAG
     // =========================================================
 
-    async function loadModel() {
-        if (loadedModel) return;
+async function loadModel() {
+    console.log('[AR Viewer] 1. Iniciando descarga del modelo:', experienceData.fragUrl);
 
-        if (loadingModel) {
-            throw new Error('El modelo BIM ya se está cargando.');
-        }
+    const response = await fetch(experienceData.fragUrl);
 
-        loadingModel = true;
+    console.log('[AR Viewer] 2. Respuesta FRAG:', {
+        status: response.status,
+        ok: response.ok,
+        contentType: response.headers.get('content-type')
+    });
 
-        setModelStatus('Descargando modelo BIM...');
-
-        try {
-            const response = await fetch(experienceData.fragUrl, {
-                credentials: 'same-origin',
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-            });
-
-            if (!response.ok) {
-                throw new Error(
-                    `No se pudo descargar el modelo FRAG. Código: ${response.status}`
-                );
-            }
-
-            const buffer = await response.arrayBuffer();
-
-            if (!buffer.byteLength) {
-                throw new Error('El archivo FRAG está vacío.');
-            }
-
-            if (disposed) return;
-
-            activeFragmentId = `ar-viewer-${experienceData.id}`;
-
-            setModelStatus('Procesando geometría BIM...');
-
-            await fragments.core.load(buffer, {
-                modelId: activeFragmentId,
-            });
-
-            if (disposed) return;
-
-            // Normalmente onItemSet incorpora el modelo.
-            // Esta comprobación cubre también la carga ya completada.
-            let attempts = 0;
-
-            while (!loadedModel && attempts < 30 && !disposed) {
-                loadedModel = fragments.list.get(activeFragmentId) || null;
-
-                if (loadedModel) {
-                    attachLoadedModel(loadedModel);
-                    break;
-                }
-
-                await new Promise(resolve =>
-                    requestAnimationFrame(resolve)
-                );
-
-                attempts++;
-            }
-
-            if (disposed) return;
-
-            if (!loadedModel) {
-                throw new Error(
-                    'Fragments no pudo incorporar el modelo BIM.'
-                );
-            }
-
-            fragments.core.update(true);
-
-            setModelStatus('Modelo BIM listo.');
-
-        } finally {
-            loadingModel = false;
-        }
+    if (!response.ok) {
+        throw new Error(`Error HTTP al descargar FRAG: ${response.status}`);
     }
+
+    const buffer = await response.arrayBuffer();
+
+    console.log('[AR Viewer] 3. Buffer recibido:', buffer.byteLength);
+
+    if (!buffer.byteLength) {
+        throw new Error('El archivo FRAG está vacío.');
+    }
+
+    activeFragmentId = `ar-viewer-${experienceData.id}`;
+
+    console.log('[AR Viewer] 4. Ejecutando fragments.core.load()...');
+
+    await fragments.core.load(buffer, {
+        modelId: activeFragmentId
+    });
+
+    console.log('[AR Viewer] 5. fragments.core.load() terminó.');
+
+    loadedModel = fragments.list.get(activeFragmentId);
+
+    console.log('[AR Viewer] 6. Modelo obtenido:', loadedModel);
+
+    if (!loadedModel) {
+        throw new Error(`No se encontró el modelo ${activeFragmentId} en fragments.list.`);
+    }
+
+    attachLoadedModel(loadedModel);
+
+    console.log('[AR Viewer] 7. Modelo adjuntado a la escena.');
+
+    fragments.core.update(true);
+}
 
     // =========================================================
     // ACTUALIZACIÓN DE FRAGMENTS
