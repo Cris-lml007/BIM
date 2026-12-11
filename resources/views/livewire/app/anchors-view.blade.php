@@ -1,5 +1,9 @@
+<x-slot name="header">
+    <h1>Anclajes Virtuales</h1>
+</x-slot>
+
 <div>
-    <div>
+    <div class="container">
         <livewire:table :heads="$heads" wire:model.live="list">
             @foreach ($data as $item)
                 <tr>
