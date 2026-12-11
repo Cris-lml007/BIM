@@ -1,12 +1,15 @@
 <?php
 
 use App\Http\Controllers\AdministrationController;
+use App\Http\Controllers\ARTrackingImageController;
 use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\DocumentsController;
 use App\Http\Controllers\IncidentController;
 use App\Http\Controllers\MembersController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\OfflineProjectController;
+use App\Livewire\App\TrackingImages\Create as TrackingImageCreate;
+use App\Livewire\App\ARExperiences\Index as ARExperiencesIndex;
 use App\Livewire\Admin\Report;
 use App\Livewire\Admin\TutorialManager;
 use App\Livewire\Admin\UserAudit;
@@ -17,6 +20,7 @@ use App\Livewire\App\IncidentDetail;
 use App\Livewire\App\Model3dView;
 use App\Livewire\App\ProjectsView;
 use App\Livewire\App\ProjectView;
+use App\Livewire\App\TrackingImages\Index;
 use App\Models\Tutorial;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -88,6 +92,15 @@ Route::prefix('/dashboard')->middleware('auth')->group(function () {
         Route::get('/incidents', [IncidentController::class, 'show'])->name('app.project.incidents');
         Route::get('/anchors',AnchorsView::class)->name('app.project.anchors');
         Route::get('/incidents/{id}',IncidentDetail::class)->name('app.project.incidents.id');
+        //Route::get('/ar/tracking-images', TrackingImageCreate::class)->name('app.project.ar.tracking-images');
+        Route::get('/ar/tracking-images',Index::class)->name('app.project.ar.tracking-images');
+
+
+        Route::get('/ar/experiences', ARExperiencesIndex::class)->name('app.project.ar.experiences');
+
+        Route::get('/ar/tracking-images/{trackingImage}/file',[ARTrackingImageController::class, 'show'])->name('app.project.ar.tracking-image');
+
+        Route::livewire('/ar/developer','3d.ar-developer')->name('app.project.ar.developer');
     });
 
     Route::get('/documents/{document}/view', [DocumentsController::class, 'view'])

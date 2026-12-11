@@ -19,6 +19,10 @@ import * as BUIC from '@thatopen/ui-obc'
 
 import { ARButton } from 'three/examples/jsm/Addons.js';
 
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { MindARThree } from 'mind-ar/dist/mindar-image-three.prod.js';
+import 'mind-ar/dist/mindar-image.prod.js';
+
 import './offline.js';
 
 window.Swal = Swal;
@@ -35,3 +39,6 @@ window.OBF = OBF;
 window.BUI = BUI;
 window.BUIC = BUIC;
 window.ARButton = ARButton;
+
+window.TransformControls = TransformControls;
+window.MindARThree = MindARThree;

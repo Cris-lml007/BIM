@@ -113,7 +113,7 @@ class Project extends Model
 
         return $membersCount + $pendingInvitationsCount;
     }
-    
+
 
     /**
      * Verificar si se puede invitar más usuarios al proyecto
@@ -187,5 +187,14 @@ class Project extends Model
         return $this->pendingInvitations()
             ->where('email', $user->email)
             ->exists();
+    }
+
+    public function trackingImages(){
+        return $this->hasMany(ARTrackingImage::class);
+    }
+
+    public function arExperiences()
+    {
+        return $this->hasMany(ARExperience::class);
     }
 }

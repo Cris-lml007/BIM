@@ -101,6 +101,16 @@ class AppServiceProvider extends ServiceProvider
                             'icon' => 'nf nf-fa-folder',
                         ],
                         [
+                            'text' => 'Imagenes de Seguimiento',
+                            'url' => route('app.project.ar.tracking-images', ['project' => $project->id]),
+                            'icon' => 'nf nf-fa-image',
+                        ],
+                        [
+                            'text' => 'Experiencias AR',
+                            'url' => route('app.project.ar.experiences', ['project' => $project->id]),
+                            'icon' => 'nf nf-fa-vr_cardboard',
+                        ],
+                        [
                             'text' => 'Miembros del proyecto',
                             'url' => route('app.project.members', ['project' => $project->id]),
                             'icon' => 'nf nf-fa-users',
