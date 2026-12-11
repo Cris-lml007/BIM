@@ -45,10 +45,11 @@ function initARViewer(root) {
 
     let activeFragmentId = null;
     let workerBlobUrl = null;
-    let fragmentsAnimationFrame = null;
     let resizeObserver = null;
 
     let fragmentsDiagnosticDone = false;
+    let fragmentsUpdateErrorLogged = false;
+    let renderErrorLogged = false;
 
     // =========================================================
     // DOM
@@ -309,6 +310,22 @@ function initARViewer(root) {
                 rotation: object3D?.rotation?.toArray(),
                 scale: object3D?.scale?.toArray(),
                 parent: object3D?.parent?.name,
+
+                childrenDetails: object3D?.children?.map(
+                    (child, index) => ({
+                        index,
+                        type: child.type,
+                        name: child.name,
+                        visible: child.visible,
+                        isMesh: child.isMesh,
+                        isGroup: child.isGroup,
+                        children: child.children?.length,
+                        geometry: child.geometry?.type,
+                        material: child.material?.type,
+                        position: child.position?.toArray(),
+                        scale: child.scale?.toArray(),
+                    })
+                ),
             },
 
             tiles: {
@@ -343,6 +360,11 @@ function initARViewer(root) {
                 fov: camera?.fov,
             },
 
+            anchor: {
+                visible: anchor?.group?.visible,
+                children: anchor?.group?.children?.length,
+            },
+
             coordinateRoot: {
                 position: coordinateRoot?.position?.toArray(),
                 rotation: coordinateRoot?.rotation?.toArray(),
@@ -350,6 +372,7 @@ function initARViewer(root) {
             },
 
             modelRoot: {
+                visible: modelRoot?.visible,
                 position: modelRoot?.position?.toArray(),
                 rotation: modelRoot?.rotation?.toArray(),
                 scale: modelRoot?.scale?.toArray(),
@@ -475,6 +498,8 @@ function initARViewer(root) {
             );
         }
 
+        // That Open utiliza la cámara de Three.js para
+        // gestionar la visibilidad y actualización del modelo.
         loadedModel.useCamera(camera);
 
         if (object3D.parent !== modelRoot) {
@@ -493,9 +518,7 @@ function initARViewer(root) {
             children: object3D.children.length,
         });
 
-        // No usar Box3 para centrar el modelo:
-        // Fragments puede administrar la geometría internamente.
-
+        // Preparar actualización inicial de Fragments.
         fragments.core.update(true);
 
         setModelStatus('Modelo BIM cargado.');
@@ -558,6 +581,7 @@ function initARViewer(root) {
 
             scene.add(directionalLight);
 
+            // Crear el anchor de MindAR.
             anchor = mindarThree.addAnchor(0);
 
             // Conversión del sistema de coordenadas del editor.
@@ -573,6 +597,7 @@ function initARViewer(root) {
 
             anchor.group.add(coordinateRoot);
 
+            // Grupo que contiene el modelo BIM.
             modelRoot = new THREE.Group();
 
             modelRoot.name = 'ARExperienceModel';
@@ -595,19 +620,32 @@ function initARViewer(root) {
                 )
             );
 
+            // Se conserva la escala configurada en la experiencia.
             modelRoot.scale.setScalar(
                 experienceData.scale
             );
 
             coordinateRoot.add(modelRoot);
 
+            // Eventos de seguimiento de imagen.
             anchor.onTargetFound = () => {
-                console.log('[AR Viewer] Target encontrado.');
+                console.log('[AR Viewer] TARGET ENCONTRADO:', {
+                    anchorVisible: anchor.group.visible,
+                    modelRootVisible: modelRoot.visible,
+                    modelVisible: loadedModel?.object?.visible,
+                    modelChildren: loadedModel?.object?.children?.length,
+                });
+
                 setTargetState(true);
             };
 
             anchor.onTargetLost = () => {
-                console.log('[AR Viewer] Target perdido.');
+                console.log('[AR Viewer] TARGET PERDIDO:', {
+                    anchorVisible: anchor.group.visible,
+                    modelRootVisible: modelRoot.visible,
+                    modelVisible: loadedModel?.object?.visible,
+                });
+
                 setTargetState(false);
             };
 
@@ -631,7 +669,7 @@ function initARViewer(root) {
     }
 
     // =========================================================
-    // CARGAR MODELO FRAG
+    // CARGAR MODELO FRAG GENERADO DESDE IFC
     // =========================================================
 
     async function loadModel() {
@@ -739,46 +777,73 @@ function initARViewer(root) {
     }
 
     // =========================================================
-    // ACTUALIZACIÓN FRAGMENTS
+    // RENDERIZADO THREE.JS + THAT OPEN FRAGMENTS
     // =========================================================
 
-    function updateFragments() {
-        if (!running || disposed) return;
-
-        try {
-            if (fragments && loadedModel) {
-                fragments.core.update();
-
-                diagnoseFragments();
-            }
-
-        } catch (error) {
-            console.error(
-                '[AR Viewer] Error actualizando Fragments:',
-                error
+    function startRenderLoop() {
+        if (!renderer || !scene || !camera) {
+            throw new Error(
+                'No se puede iniciar el renderizado: faltan renderer, scene o camera.'
             );
         }
 
-        fragmentsAnimationFrame =
-            requestAnimationFrame(updateFragments);
-    }
-
-    function startFragmentsLoop() {
-        stopFragmentsLoop();
-
+        // Evitar que queden errores antiguos ocultando
+        // posibles errores de esta sesión.
+        fragmentsUpdateErrorLogged = false;
+        renderErrorLogged = false;
         fragmentsDiagnosticDone = false;
 
-        fragmentsAnimationFrame =
-            requestAnimationFrame(updateFragments);
+        renderer.setAnimationLoop(() => {
+            if (disposed || !running) return;
+
+            try {
+                // 1. Actualizar los modelos BIM de That Open.
+                if (fragments && loadedModel) {
+                    try {
+                        fragments.core.update();
+
+                    } catch (error) {
+                        if (!fragmentsUpdateErrorLogged) {
+                            fragmentsUpdateErrorLogged = true;
+
+                            console.error(
+                                '[AR Viewer] Error actualizando Fragments:',
+                                error
+                            );
+                        }
+                    }
+                }
+
+                // 2. Renderizar la escena de MindAR.
+                renderer.render(scene, camera);
+
+                // 3. Diagnosticar después del primer render.
+                diagnoseFragments();
+
+            } catch (error) {
+                if (!renderErrorLogged) {
+                    renderErrorLogged = true;
+
+                    console.error(
+                        '[AR Viewer] Error en el renderizado Three.js:',
+                        error
+                    );
+                }
+            }
+        });
+
+        console.log(
+            '[AR Viewer] Bucle de renderizado Three.js + Fragments iniciado.'
+        );
     }
 
-    function stopFragmentsLoop() {
-        if (fragmentsAnimationFrame !== null) {
-            cancelAnimationFrame(
-                fragmentsAnimationFrame
-            );
+    function stopRenderLoop() {
+        if (renderer) {
+            renderer.setAnimationLoop(null);
 
-            fragmentsAnimationFrame = null;
+            console.log(
+                '[AR Viewer] Bucle de renderizado detenido.'
+            );
         }
     }
 
@@ -849,21 +914,27 @@ function initARViewer(root) {
 
             cameraScreen?.classList.remove('d-none');
 
-            // La cámara se marca como iniciada solamente
-            // después de que MindAR.start() termina correctamente.
+            // 1. Iniciar MindAR y su cámara.
             await mindarThree.start();
 
             cameraStarted = true;
 
             if (disposed) {
+                stopRenderLoop();
+
                 await mindarThree.stop();
+
                 cameraStarted = false;
+
                 return;
             }
 
+            // 2. Marcar la experiencia como activa.
             running = true;
 
-            startFragmentsLoop();
+            // 3. Iniciar el renderizado explícito de Three.js.
+            //    Fragments se actualiza dentro del mismo ciclo.
+            startRenderLoop();
 
             welcomeScreen?.classList.add('d-none');
 
@@ -883,12 +954,13 @@ function initARViewer(root) {
 
             running = false;
 
-            stopFragmentsLoop();
+            stopRenderLoop();
 
             // No llamar stop() si MindAR nunca llegó a iniciarse.
             if (cameraStarted && mindarThree) {
                 try {
                     await mindarThree.stop();
+
                 } catch (stopError) {
                     console.warn(
                         '[AR Viewer] No se pudo detener MindAR:',
@@ -922,11 +994,13 @@ function initARViewer(root) {
     async function stopExperience() {
         running = false;
 
-        stopFragmentsLoop();
+        // Detener primero el renderizado.
+        stopRenderLoop();
 
         if (cameraStarted && mindarThree) {
             try {
                 await mindarThree.stop();
+
             } catch (error) {
                 console.warn(
                     '[AR Viewer] Error deteniendo la cámara:',
@@ -960,7 +1034,8 @@ function initARViewer(root) {
 
         running = false;
 
-        stopFragmentsLoop();
+        // Detener el ciclo de renderizado.
+        stopRenderLoop();
 
         resizeObserver?.disconnect();
         resizeObserver = null;
@@ -968,6 +1043,7 @@ function initARViewer(root) {
         if (cameraStarted && mindarThree) {
             try {
                 await mindarThree.stop();
+
             } catch (error) {
                 console.warn(
                     '[AR Viewer] Error cerrando MindAR:',
@@ -988,6 +1064,7 @@ function initARViewer(root) {
                     activeFragmentId
                 );
             }
+
         } catch (error) {
             console.warn(
                 '[AR Viewer] Error liberando el modelo:',
@@ -999,6 +1076,7 @@ function initARViewer(root) {
             if (components) {
                 await components.dispose();
             }
+
         } catch (error) {
             console.warn(
                 '[AR Viewer] Error liberando componentes OBC:',
@@ -1018,9 +1096,21 @@ function initARViewer(root) {
         components = null;
         mindarThree = null;
 
+        renderer = null;
+        scene = null;
+        camera = null;
+        anchor = null;
+
+        coordinateRoot = null;
+        modelRoot = null;
+
         initialized = false;
 
         delete root.dataset.arViewerInitialized;
+
+        console.log(
+            '[AR Viewer] Recursos liberados.'
+        );
     }
 
     // =========================================================
