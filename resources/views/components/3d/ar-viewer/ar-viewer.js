@@ -312,6 +312,50 @@ function initARViewer(root) {
 
         modelRoot.add(loadedModel.object);
 
+// Diagnóstico de posición y dimensiones del modelo
+modelRoot.updateMatrixWorld(true);
+
+const object3D = model?.object;
+
+if (object3D?.isObject3D) {
+    const bounds = new THREE.Box3().setFromObject(object3D);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+
+    bounds.getSize(size);
+    bounds.getCenter(center);
+
+    console.log('[AR Viewer] DIAGNÓSTICO DEL MODELO:', {
+        visible: object3D.visible,
+        parent: object3D.parent?.name,
+        children: object3D.children.length,
+        localPosition: object3D.position.toArray(),
+        localRotation: object3D.rotation.toArray(),
+        localScale: object3D.scale.toArray(),
+        worldPosition: object3D.getWorldPosition(new THREE.Vector3()).toArray(),
+        boundingBox: {
+            min: bounds.min.toArray(),
+            max: bounds.max.toArray(),
+            size: size.toArray(),
+            center: center.toArray()
+        },
+        coordinateRoot: {
+            position: coordinateRoot.position.toArray(),
+            rotation: coordinateRoot.rotation.toArray(),
+            scale: coordinateRoot.scale.toArray()
+        },
+        modelRoot: {
+            position: modelRoot.position.toArray(),
+            rotation: modelRoot.rotation.toArray(),
+            scale: modelRoot.scale.toArray()
+        }
+    });
+} else {
+    console.error('[AR Viewer] El objeto del modelo no es un THREE.Object3D:', object3D);
+}
+
+
+
         // Centrar la geometría del modelo en su propio sistema local.
         const box = new THREE.Box3().setFromObject(loadedModel.object);
 
