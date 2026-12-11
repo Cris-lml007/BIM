@@ -18,209 +18,287 @@
     wire:ignore.self
 >
     <style>
-        .ar-viewer {
-            position: relative;
-            min-height: 100vh;
-            background: #10131a;
-            color: #fff;
-            overflow: hidden;
-        }
 
-        .ar-viewer * {
-            box-sizing: border-box;
-        }
+.ar-viewer {
+    --ar-bg: #1b1d22;
+    --ar-panel: #25282f;
+    --ar-border: #3b404a;
+    --ar-text: #e5e7eb;
+    --ar-muted: #9299a5;
+    --ar-accent: #f59e0b;
 
-        .ar-viewer .ar-welcome {
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 30px 20px;
-            text-align: center;
-        }
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--ar-bg);
+    color: var(--ar-text);
+    font-family: inherit;
+    font-size: 13px;
+}
 
-        .ar-viewer .ar-welcome-content {
-            width: 100%;
-            max-width: 520px;
-        }
+.ar-viewer * {
+    box-sizing: border-box;
+}
 
-        .ar-viewer .ar-logo {
-            width: 90px;
-            height: 90px;
-            margin: 0 auto 25px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 24px;
-            background: #202735;
-            font-size: 40px;
-        }
+.ar-viewer .ar-welcome {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 25px 20px;
+    text-align: center;
+    background:
+        radial-gradient(circle at 50% 35%, #303641 0, #1b1d22 65%);
+}
 
-        .ar-viewer .ar-welcome h1 {
-            font-size: 1.8rem;
-            font-weight: 700;
-            margin-bottom: 12px;
-        }
+.ar-viewer .ar-welcome-content {
+    width: 100%;
+    max-width: 420px;
+}
 
-        .ar-viewer .ar-welcome p {
-            color: #aab3c2;
-            line-height: 1.6;
-        }
+.ar-viewer .ar-logo {
+    width: 76px;
+    height: 76px;
+    margin: 0 auto 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(245,158,11,.25);
+    border-radius: 20px;
+    background: rgba(245,158,11,.12);
+    color: var(--ar-accent);
+    font-size: 34px;
+}
 
-        .ar-viewer .ar-start-button {
-            width: 100%;
-            max-width: 300px;
-            margin-top: 25px;
-            padding: 14px 22px;
-            border: 0;
-            border-radius: 12px;
-            background: #5865f2;
-            color: white;
-            font-weight: 700;
-            font-size: 1rem;
-            cursor: pointer;
-        }
+.ar-viewer .ar-welcome h1 {
+    margin-bottom: 12px;
+    color: var(--ar-text);
+    font-size: 1.55rem;
+    font-weight: 700;
+}
 
-        .ar-viewer .ar-start-button:disabled {
-            opacity: .5;
-            cursor: not-allowed;
-        }
+.ar-viewer .ar-welcome p {
+    color: #aab3c2;
+    line-height: 1.6;
+}
 
-        .ar-viewer .ar-camera-screen {
-            position: fixed;
-            inset: 0;
-            z-index: 10;
-            background: #000;
-        }
+.ar-viewer .ar-start-button {
+    width: 100%;
+    max-width: 300px;
+    margin-top: 25px;
+    padding: 14px 22px;
+    border: 1px solid #d18b0b;
+    border-radius: 9px;
+    background: #b97708;
+    color: white;
+    font-weight: 700;
+    font-size: 1rem;
+    cursor: pointer;
+}
 
-        .ar-viewer .ar-camera-container {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-        }
+.ar-viewer .ar-start-button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
 
-        .ar-viewer .ar-camera-container video,
-        .ar-viewer .ar-camera-container canvas {
-            position: absolute !important;
-            inset: 0;
-            width: 100% !important;
-            height: 100% !important;
-            object-fit: cover;
-        }
+.ar-viewer .ar-camera-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background: #000;
+}
 
-        .ar-viewer .ar-camera-header {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            z-index: 20;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: max(16px, env(safe-area-inset-top)) 16px 16px;
-            background: linear-gradient(
-                to bottom,
-                rgba(0, 0, 0, .65),
-                transparent
-            );
-        }
+.ar-viewer .ar-camera-container {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+}
 
-        .ar-viewer .ar-camera-header button,
-        .ar-viewer .ar-stop-button {
-            border: 0;
-            border-radius: 10px;
-            padding: 10px 14px;
-            background: rgba(20, 25, 35, .85);
-            color: white;
-            cursor: pointer;
-        }
+/* Vídeo de cámara: mostrar el encuadre completo. */
+.ar-viewer .ar-camera-container video {
+    position: absolute !important;
+    inset: 0;
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: contain !important;
+    object-position: center center !important;
+    background: #000;
+}
 
-        .ar-viewer .ar-camera-footer {
-            position: absolute;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            z-index: 20;
-            padding: 20px 16px max(20px, env(safe-area-inset-bottom));
-            text-align: center;
-            background: linear-gradient(
-                to top,
-                rgba(0, 0, 0, .75),
-                transparent
-            );
-        }
+/* Canvas transparente encima del vídeo. */
+.ar-viewer .ar-camera-container canvas {
+    position: absolute !important;
+    inset: 0;
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: fill !important;
+    pointer-events: none;
+}
 
-        .ar-viewer .ar-status {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 9px 14px;
-            border-radius: 30px;
-            background: rgba(0, 0, 0, .65);
-            font-size: .9rem;
-        }
+.ar-viewer .ar-camera-header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 58px;
+    padding:
+        max(10px, env(safe-area-inset-top))
+        15px
+        10px;
+    background: linear-gradient(
+        to bottom,
+        rgba(20, 22, 27, .92),
+        rgba(20, 22, 27, .35),
+        transparent
+    );
+}
 
-        .ar-viewer .ar-hint {
-            margin-top: 10px;
-            color: #e0e4ed;
-            font-size: .85rem;
-        }
+.ar-viewer .ar-camera-header button,
+.ar-viewer .ar-stop-button {
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 7px;
+    padding: 9px 13px;
+    background: rgba(32, 35, 41, .9);
+    color: white;
+    font-size: 12px;
+    cursor: pointer;
+}
 
-        .ar-viewer .ar-model-status {
-            margin-top: 8px;
-            color: #aab3c2;
-            font-size: .8rem;
-        }
+.ar-viewer .ar-camera-footer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    padding:
+        16px
+        14px
+        max(18px, env(safe-area-inset-bottom));
+    text-align: center;
+    background: linear-gradient(
+        to top,
+        rgba(20, 22, 27, .95),
+        rgba(20, 22, 27, .65),
+        transparent
+    );
+}
 
-        .ar-viewer .ar-overlay {
-            position: fixed;
-            inset: 0;
-            z-index: 50;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 25px;
-            background: rgba(0, 0, 0, .82);
-            text-align: center;
-        }
+.ar-viewer .ar-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border: 1px solid rgba(255,255,255,.1);
+    border-radius: 7px;
+    background: rgba(32, 35, 41, .92);
+    color: var(--ar-text);
+    font-size: .85rem;
+}
 
-        .ar-viewer .ar-overlay-content {
-            max-width: 380px;
-        }
+.ar-viewer .ar-hint {
+    margin-top: 10px;
+    color: #e0e4ed;
+    font-size: .82rem;
+}
 
-        .ar-viewer .ar-overlay h3 {
-            margin-bottom: 12px;
-        }
+.ar-viewer .ar-model-status {
+    margin-top: 7px;
+    color: var(--ar-muted);
+    font-size: .75rem;
+}
 
-        .ar-viewer .ar-overlay p {
-            color: #c1c8d4;
-        }
+.ar-viewer .ar-stop-button {
+    margin-top: 13px;
+    min-width: 150px;
+}
 
-        .ar-viewer .ar-overlay button {
-            margin-top: 15px;
-            padding: 11px 22px;
-            border: 0;
-            border-radius: 10px;
-            background: #5865f2;
-            color: white;
-            cursor: pointer;
-        }
+.ar-viewer .ar-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 25px;
+    background: rgba(0, 0, 0, .88);
+    text-align: center;
+}
 
-        .ar-viewer .ar-spinner {
-            width: 42px;
-            height: 42px;
-            margin: 0 auto 20px;
-            border: 4px solid rgba(255,255,255,.2);
-            border-top-color: #5865f2;
-            border-radius: 50%;
-            animation: ar-spin .8s linear infinite;
-        }
+.ar-viewer .ar-overlay-content {
+    width: 100%;
+    max-width: 380px;
+}
 
-        @keyframes ar-spin {
-            to { transform: rotate(360deg); }
-        }
+.ar-viewer .ar-overlay h3 {
+    margin-bottom: 12px;
+    color: white;
+}
+
+.ar-viewer .ar-overlay p {
+    color: #c1c8d4;
+}
+
+.ar-viewer .ar-overlay button {
+    margin-top: 15px;
+    padding: 11px 22px;
+    border: 0;
+    border-radius: 8px;
+    background: #b97708;
+    color: white;
+    cursor: pointer;
+}
+
+.ar-viewer .ar-spinner {
+    width: 42px;
+    height: 42px;
+    margin: 0 auto 20px;
+    border: 4px solid rgba(255,255,255,.2);
+    border-top-color: var(--ar-accent);
+    border-radius: 50%;
+    animation: ar-spin .8s linear infinite;
+}
+
+@keyframes ar-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 480px) {
+    .ar-viewer .ar-welcome h1 {
+        font-size: 1.4rem;
+    }
+
+    .ar-viewer .ar-camera-header {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    .ar-viewer .ar-camera-footer {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+}
     </style>
 
     {{-- Pantalla inicial --}}

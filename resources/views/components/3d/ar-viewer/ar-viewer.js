@@ -1,554 +1,372 @@
 
-function initARViewer(root) {
-    if (!root || root.dataset.arViewerInitialized === 'true') {
-        return () => {};
-    }
-
-    root.dataset.arViewerInitialized = 'true';
-
-    console.log('[AR Viewer] Inicializando...', root);
-
-    // =========================================================
-    // DEPENDENCIAS
-    // =========================================================
+(() => {
+    'use strict';
 
     const THREE = window.THREE;
     const OBC = window.OBC;
     const MindARThree = window.MindARThree;
 
-    // =========================================================
-    // ESTADO
-    // =========================================================
+    if (!THREE || !OBC || !MindARThree) {
+        console.error('[AR Viewer] Faltan dependencias globales:', {
+            THREE: !!THREE,
+            OBC: !!OBC,
+            MindARThree: !!MindARThree,
+        });
+        return;
+    }
 
-    let components = null;
-    let fragments = null;
-    let mindarThree = null;
+    const instances = new WeakMap();
 
-    let renderer = null;
-    let scene = null;
-    let camera = null;
-    let anchor = null;
+    function initARViewer(root) {
+        if (!root || instances.has(root)) return;
 
-    let coordinateRoot = null;
-    let modelRoot = null;
-    let loadedModel = null;
-
-    let initialized = false;
-    let initializing = false;
-    let starting = false;
-    let running = false;
-    let disposed = false;
-    let cameraStarted = false;
-
-    let loadingModel = false;
-    let modelAttached = false;
-
-    let activeFragmentId = null;
-    let workerBlobUrl = null;
-    let resizeObserver = null;
-
-    let fragmentsDiagnosticDone = false;
-    let fragmentsUpdateErrorLogged = false;
-    let renderErrorLogged = false;
-
-    // =========================================================
-    // DOM
-    // =========================================================
-
-    const startButton = root.querySelector('[data-ar-start]');
-    const welcomeScreen = root.querySelector('[data-ar-welcome]');
-    const cameraScreen = root.querySelector('[data-ar-camera]');
-    const cameraContainer = root.querySelector('[data-ar-container]');
-
-    const exitButton = root.querySelector('[data-ar-exit]');
-    const stopButton = root.querySelector('[data-ar-stop]');
-    const retryButton = root.querySelector('[data-ar-retry]');
-
-    const loadingOverlay = root.querySelector('[data-ar-loading]');
-    const errorOverlay = root.querySelector('[data-ar-error]');
-
-    const statusElement = root.querySelector('[data-ar-status]');
-    const statusText = root.querySelector('[data-ar-status-text]');
-    const hintElement = root.querySelector('[data-ar-hint]');
-    const modelStatus = root.querySelector('[data-ar-model-status]');
-
-    const experienceData = {
-        id: root.dataset.experienceId,
-        name: root.dataset.experienceName || 'Experiencia AR',
-
-        imageUrl: root.dataset.imageUrl,
-        mindUrl: root.dataset.mindUrl,
-        fragUrl: root.dataset.fragUrl,
-
-        planeWidth: Number(root.dataset.planeWidth),
-        planeHeight: Number(root.dataset.planeHeight),
-
-        position: {
-            x: Number(root.dataset.positionX),
-            y: Number(root.dataset.positionY),
-            z: Number(root.dataset.positionZ),
-        },
-
-        rotation: {
-            x: Number(root.dataset.rotationX),
-            y: Number(root.dataset.rotationY),
-            z: Number(root.dataset.rotationZ),
-        },
-
-        scale: Number(root.dataset.scale),
-    };
-
-    // =========================================================
-    // INTERFAZ
-    // =========================================================
-
-    function setStatus(message, type = 'info') {
-        if (statusText) {
-            statusText.textContent = message;
-        }
-
-        if (!statusElement) return;
-
-        statusElement.classList.remove(
-            'text-success',
-            'text-danger',
-            'text-warning',
-            'text-info',
-            'text-muted'
-        );
-
-        const classes = {
-            success: 'text-success',
-            error: 'text-danger',
-            warning: 'text-warning',
-            info: 'text-info',
-            muted: 'text-muted',
+        const experienceData = {
+            id: root.dataset.experienceId,
+            name: root.dataset.experienceName || 'Experiencia AR',
+            imageUrl: root.dataset.imageUrl || '',
+            mindUrl: root.dataset.mindUrl || '',
+            fragUrl: root.dataset.fragUrl || '',
+            planeWidth: Number(root.dataset.planeWidth) || 0.2159,
+            planeHeight: Number(root.dataset.planeHeight) || 0.2794,
+            position: {
+                x: Number(root.dataset.positionX) || 0,
+                y: Number(root.dataset.positionY) || 0,
+                z: Number(root.dataset.positionZ) || 0,
+            },
+            rotation: {
+                x: Number(root.dataset.rotationX) || 0,
+                y: Number(root.dataset.rotationY) || 0,
+                z: Number(root.dataset.rotationZ) || 0,
+            },
+            scale: Number(root.dataset.scale) || 0.011,
         };
 
-        statusElement.classList.add(classes[type] || classes.info);
-    }
-
-    function setModelStatus(message) {
-        if (modelStatus) {
-            modelStatus.textContent = message;
-        }
-    }
-
-    function showLoading(message = 'Preparando experiencia AR...') {
-        if (!loadingOverlay) return;
-
-        loadingOverlay.classList.remove('d-none');
-
-        const element = loadingOverlay.querySelector(
-            '[data-ar-loading-message]'
-        );
-
-        if (element) {
-            element.textContent = message;
-        }
-    }
-
-    function hideLoading() {
-        loadingOverlay?.classList.add('d-none');
-    }
-
-    function showError(message) {
-        hideLoading();
-
-        if (errorOverlay) {
-            errorOverlay.classList.remove('d-none');
-
-            const element = errorOverlay.querySelector(
-                '[data-ar-error-message]'
-            );
-
-            if (element) {
-                element.textContent = message;
-            }
-        }
-
-        setStatus(message, 'error');
-    }
-
-    function hideError() {
-        errorOverlay?.classList.add('d-none');
-    }
-
-    function setTargetState(found) {
-        if (found) {
-            setStatus('Imagen reconocida.', 'success');
-
-            if (hintElement) {
-                hintElement.textContent =
-                    'Mantén la imagen dentro de la cámara.';
-            }
-        } else {
-            setStatus('Buscando imagen de seguimiento...', 'info');
-
-            if (hintElement) {
-                hintElement.textContent =
-                    'Apunta la cámara hacia la imagen de seguimiento.';
-            }
-        }
-    }
-
-    // =========================================================
-    // VALIDACIÓN
-    // =========================================================
-
-    function validateDependencies() {
-        if (!THREE || !OBC) {
-            throw new Error(
-                'No se encontraron las dependencias Three.js y OBC.'
-            );
-        }
-
-        if (!MindARThree) {
-            throw new Error(
-                'MindARThree no está disponible. Revisa su importación en app.js.'
-            );
-        }
+        const welcomeScreen = root.querySelector('.ar-welcome');
+        const cameraScreen = root.querySelector('.ar-camera-screen');
+        const cameraContainer = root.querySelector('[data-ar-container]');
+        const startButton = root.querySelector('[data-ar-start]');
+        const exitButton = root.querySelector('[data-ar-exit]');
+        const stopButton = root.querySelector('[data-ar-stop]');
+        const retryButton = root.querySelector('[data-ar-retry]');
+        const loadingOverlay = root.querySelector('[data-ar-loading]');
+        const errorOverlay = root.querySelector('[data-ar-error]');
+        const errorMessage = root.querySelector('[data-ar-error-message]');
+        const statusElement = root.querySelector('[data-ar-status]');
+        const statusText = root.querySelector('[data-ar-status-text]');
+        const hintElement = root.querySelector('[data-ar-hint]');
+        const modelStatus = root.querySelector('[data-ar-model-status]');
 
         if (!cameraContainer) {
-            throw new Error(
-                'No se encontró el contenedor de la cámara AR.'
-            );
-        }
-
-        if (!experienceData.mindUrl || !experienceData.fragUrl) {
-            throw new Error(
-                'La experiencia no tiene todos sus archivos.'
-            );
-        }
-
-        if (
-            !Number.isFinite(experienceData.planeWidth) ||
-            experienceData.planeWidth <= 0
-        ) {
-            throw new Error('El ancho de la imagen no es válido.');
-        }
-
-        if (
-            !Number.isFinite(experienceData.planeHeight) ||
-            experienceData.planeHeight <= 0
-        ) {
-            throw new Error('La altura de la imagen no es válida.');
-        }
-
-        if (
-            !Number.isFinite(experienceData.scale) ||
-            experienceData.scale <= 0
-        ) {
-            throw new Error('La escala del modelo no es válida.');
-        }
-
-        const coordinates = [
-            experienceData.position.x,
-            experienceData.position.y,
-            experienceData.position.z,
-            experienceData.rotation.x,
-            experienceData.rotation.y,
-            experienceData.rotation.z,
-        ];
-
-        if (!coordinates.every(Number.isFinite)) {
-            throw new Error(
-                'La posición o rotación del modelo no es válida.'
-            );
-        }
-
-        if (!startButton) {
-            throw new Error(
-                'No se encontró el botón para iniciar la experiencia.'
-            );
-        }
-    }
-
-    // =========================================================
-    // DIAGNÓSTICO DE FRAGMENTS
-    // =========================================================
-
-    function getObjectProperties(object) {
-        if (!object) return null;
-
-        return {
-            constructor: object.constructor?.name,
-            properties: Object.keys(object),
-            prototypeMethods: Object.getOwnPropertyNames(
-                Object.getPrototypeOf(object) || {}
-            ),
-        };
-    }
-
-    function diagnoseFragments() {
-        if (
-            fragmentsDiagnosticDone ||
-            !fragments ||
-            !loadedModel
-        ) {
+            console.error('[AR Viewer] No se encontró el contenedor de cámara.');
             return;
         }
 
-        fragmentsDiagnosticDone = true;
+        let components = null;
+        let fragments = null;
+        let mindarThree = null;
+        let renderer = null;
+        let scene = null;
+        let camera = null;
+        let anchor = null;
 
-        const object3D = loadedModel.object;
-        const tiles = loadedModel.tiles;
+        let trackingRoot = null;
+        let coordinateRoot = null;
+        let modelRoot = null;
+        let loadedModel = null;
 
-        const diagnostic = {
-            model: {
-                id: loadedModel.modelId,
-                properties: Object.keys(loadedModel),
-                constructor: loadedModel.constructor?.name,
-            },
+        let initialized = false;
+        let initializing = false;
+        let starting = false;
+        let running = false;
+        let disposed = false;
+        let cameraStarted = false;
+        let loadingModel = false;
+        let modelAttached = false;
 
-            object: {
-                constructor: object3D?.constructor?.name,
-                type: object3D?.type,
-                visible: object3D?.visible,
-                children: object3D?.children?.length,
-                position: object3D?.position?.toArray(),
-                rotation: object3D?.rotation?.toArray(),
-                scale: object3D?.scale?.toArray(),
-                parent: object3D?.parent?.name,
+        let targetVisible = false;
+        let trackingPoseInitialized = false;
+        let lastTrackingFrame = 0;
 
-                childrenDetails: object3D?.children?.map(
-                    (child, index) => ({
-                        index,
-                        type: child.type,
-                        name: child.name,
-                        visible: child.visible,
-                        isMesh: child.isMesh,
-                        isGroup: child.isGroup,
-                        children: child.children?.length,
-                        geometry: child.geometry?.type,
-                        material: child.material?.type,
-                        position: child.position?.toArray(),
-                        scale: child.scale?.toArray(),
-                    })
-                ),
-            },
+        let activeFragmentId = `experience-${experienceData.id || 'default'}`;
+        let workerBlobUrl = null;
+        let resizeObserver = null;
+        let animationErrorLogged = false;
+        let fragmentsErrorLogged = false;
 
-            tiles: {
-                ...getObjectProperties(tiles),
-                size: tiles?.size,
-                length: tiles?.length,
-            },
+        const trackingPosition = new THREE.Vector3();
+        const trackingQuaternion = new THREE.Quaternion();
+        const trackingScale = new THREE.Vector3(1, 1, 1);
 
-            fragmentsCore: getObjectProperties(fragments.core),
+        const trackingSmoothness = 18;
 
-            renderer: {
-                calls: renderer?.info?.render?.calls,
-                triangles: renderer?.info?.render?.triangles,
-                points: renderer?.info?.render?.points,
-                lines: renderer?.info?.render?.lines,
-                geometries: renderer?.info?.memory?.geometries,
-                textures: renderer?.info?.memory?.textures,
-            },
-
-            scene: scene?.children?.map(child => ({
-                name: child.name,
-                type: child.type,
-                visible: child.visible,
-                children: child.children?.length,
-            })),
-
-            camera: {
-                type: camera?.type,
-                position: camera?.position?.toArray(),
-                near: camera?.near,
-                far: camera?.far,
-                fov: camera?.fov,
-            },
-
-            anchor: {
-                visible: anchor?.group?.visible,
-                children: anchor?.group?.children?.length,
-            },
-
-            coordinateRoot: {
-                position: coordinateRoot?.position?.toArray(),
-                rotation: coordinateRoot?.rotation?.toArray(),
-                scale: coordinateRoot?.scale?.toArray(),
-            },
-
-            modelRoot: {
-                visible: modelRoot?.visible,
-                position: modelRoot?.position?.toArray(),
-                rotation: modelRoot?.rotation?.toArray(),
-                scale: modelRoot?.scale?.toArray(),
-            },
-        };
-
-        console.log(
-            '[AR Viewer] FRAGMENTS RENDER DIAGNÓSTICO:',
-            JSON.stringify(diagnostic, null, 2)
-        );
-    }
-
-    // =========================================================
-    // FRAGMENTS
-    // =========================================================
-
-    async function initializeFragments() {
-        components = new OBC.Components();
-
-        await components.init();
-
-        if (disposed) {
-            throw new Error(
-                'El visualizador fue cerrado durante la inicialización.'
-            );
+        function log(...args) {
+            console.log('[AR Viewer]', ...args);
         }
 
-        fragments = components.get(OBC.FragmentsManager);
+        function setStatus(text, state = 'info') {
+            if (statusText) statusText.textContent = text;
 
-        const workerUrl =
-            'https://thatopen.github.io/engine_fragment/resources/worker.mjs';
-
-        console.log(
-            '[AR Viewer] Descargando worker de Fragments...'
-        );
-
-        const response = await fetch(workerUrl);
-
-        if (!response.ok) {
-            throw new Error(
-                'No se pudo descargar el worker de Fragments.'
-            );
-        }
-
-        const workerBlob = await response.blob();
-
-        workerBlobUrl = URL.createObjectURL(workerBlob);
-
-        await fragments.init(workerBlobUrl);
-
-        if (disposed) {
-            throw new Error(
-                'El visualizador fue cerrado durante la inicialización.'
-            );
-        }
-
-        fragments.list.onItemSet.add(({ value }) => {
-            if (
-                disposed ||
-                !value ||
-                value.modelId !== activeFragmentId
-            ) {
-                return;
+            if (statusElement) {
+                statusElement.dataset.state = state;
             }
+        }
+
+        function setHint(text) {
+            if (hintElement) hintElement.textContent = text;
+        }
+
+        function setModelStatus(text) {
+            if (modelStatus) modelStatus.textContent = text;
+        }
+
+        function showLoading(message = 'Preparando experiencia AR...') {
+            if (!loadingOverlay) return;
+
+            const messageElement = loadingOverlay.querySelector(
+                '[data-ar-loading-message]'
+            );
+
+            if (messageElement) messageElement.textContent = message;
+
+            loadingOverlay.classList.remove('d-none');
+        }
+
+        function hideLoading() {
+            loadingOverlay?.classList.add('d-none');
+        }
+
+        function showError(message) {
+            hideLoading();
+
+            if (errorMessage) {
+                errorMessage.textContent = message;
+            }
+
+            errorOverlay?.classList.remove('d-none');
+            log('Error:', message);
+        }
+
+        function hideError() {
+            errorOverlay?.classList.add('d-none');
+        }
+
+        function showWelcome() {
+            welcomeScreen?.classList.remove('d-none');
+            cameraScreen?.classList.add('d-none');
+        }
+
+        function showCamera() {
+            welcomeScreen?.classList.add('d-none');
+            cameraScreen?.classList.remove('d-none');
+        }
+
+        function setTargetState(found) {
+            if (found) {
+                setStatus('Marcador detectado', 'success');
+                setHint('Mantén el marcador dentro de la cámara.');
+            } else {
+                setStatus('Buscando marcador...', 'waiting');
+                setHint('Apunta la cámara hacia la imagen de seguimiento.');
+            }
+        }
+
+        function validateExperience() {
+            if (!experienceData.mindUrl) {
+                throw new Error('No se ha configurado la imagen de seguimiento.');
+            }
+
+            if (!experienceData.fragUrl) {
+                throw new Error('No se ha configurado el modelo 3D.');
+            }
+
+            if (
+                !Number.isFinite(experienceData.planeWidth) ||
+                experienceData.planeWidth <= 0
+            ) {
+                throw new Error('El ancho del marcador no es válido.');
+            }
+        }
+
+        async function initializeFragments() {
+            if (fragments) return;
+
+            log('Inicializando Fragments...');
+
+            components = new OBC.Components();
+            components.init();
+
+            fragments = components.get(OBC.FragmentsManager);
+
+            const workerUrl =
+                'https://thatopen.github.io/engine_fragment/resources/worker.mjs';
+
+            const response = await fetch(workerUrl);
+
+            if (!response.ok) {
+                throw new Error(
+                    `No se pudo descargar el worker de Fragments (${response.status}).`
+                );
+            }
+
+            const workerCode = await response.text();
+
+            workerBlobUrl = URL.createObjectURL(
+                new Blob([workerCode], {
+                    type: 'text/javascript',
+                })
+            );
+
+            await fragments.init(workerBlobUrl);
+
+            fragments.list.onItemSet.add(({ value }) => {
+                if (!value || disposed) return;
+
+                if (value.modelId === activeFragmentId) {
+                    attachLoadedModel(value);
+                }
+            });
+
+            log('Fragments inicializado.');
+        }
+
+        function attachLoadedModel(model) {
+            if (!model || disposed || !modelRoot) return;
+
+            if (loadedModel === model && modelAttached) return;
 
             try {
-                if (loadedModel === value && modelAttached) {
-                    return;
+                model.useCamera(camera);
+
+                if (model.object.parent) {
+                    model.object.parent.remove(model.object);
                 }
 
-                console.log(
-                    '[AR Viewer] Modelo detectado mediante onItemSet.'
-                );
+                modelRoot.add(model.object);
 
-                attachLoadedModel(value);
+                loadedModel = model;
+                modelAttached = true;
 
+                modelRoot.updateMatrixWorld(true);
+
+                fragments?.core.update(true);
+
+                setModelStatus('Modelo cargado');
+                log('Modelo adjuntado:', model.modelId);
             } catch (error) {
-                console.error(
-                    '[AR Viewer] Error preparando el modelo:',
-                    error
-                );
-
-                setModelStatus(
-                    'Error preparando el modelo BIM.'
-                );
-
-                showError(
-                    'El modelo se descargó, pero no pudo prepararse.'
-                );
+                console.error('[AR Viewer] Error adjuntando modelo:', error);
+                throw error;
             }
-        });
+        }
 
-        console.log('[AR Viewer] Fragments inicializado.');
-    }
+        async function loadModel() {
+            if (loadingModel || loadedModel) return;
 
-    function attachLoadedModel(model) {
-        console.log(
-            '[AR Viewer] ATTACH: función ejecutada',
-            model
-        );
+            loadingModel = true;
+            setModelStatus('Cargando modelo 3D...');
 
-        if (!modelRoot || !camera) {
-            throw new Error(
-                'El ancla del modelo todavía no está preparada.'
+            try {
+                log('Descargando FRAG:', experienceData.fragUrl);
+
+                const response = await fetch(experienceData.fragUrl, {
+                    headers: {
+                        Accept: 'application/octet-stream',
+                    },
+                });
+
+                if (!response.ok) {
+                    throw new Error(
+                        `Error descargando FRAG: HTTP ${response.status}`
+                    );
+                }
+
+                const buffer = await response.arrayBuffer();
+
+                if (!buffer.byteLength) {
+                    throw new Error('El archivo FRAG está vacío.');
+                }
+
+                log('FRAG descargado:', buffer.byteLength, 'bytes');
+
+                await fragments.core.load(buffer, {
+                    modelId: activeFragmentId,
+                });
+
+                const model = fragments.list.get(activeFragmentId);
+
+                if (!model) {
+                    throw new Error(
+                        'Fragments terminó la carga, pero no se encontró el modelo.'
+                    );
+                }
+
+                attachLoadedModel(model);
+
+                log('Modelo FRAG cargado correctamente.');
+            } finally {
+                loadingModel = false;
+            }
+        }
+
+        function initializeSceneHierarchy() {
+            /*
+             * La raíz de seguimiento copia la transformación del anchor.
+             * El modelo no se agrega directamente al anchor porque así
+             * podemos suavizar el movimiento sin modificar el tracking
+             * original de MindAR.
+             */
+            trackingRoot = new THREE.Group();
+            trackingRoot.name = 'ARSmoothTrackingRoot';
+            trackingRoot.visible = false;
+
+            scene.add(trackingRoot);
+
+            coordinateRoot = new THREE.Group();
+            coordinateRoot.name = 'ARCoordinateRoot';
+
+            coordinateRoot.rotation.x = Math.PI / 2;
+            coordinateRoot.scale.setScalar(
+                1 / experienceData.planeWidth
             );
-        }
 
-        if (loadedModel === model && modelAttached) {
-            console.log(
-                '[AR Viewer] El modelo ya estaba adjuntado.'
+            trackingRoot.add(coordinateRoot);
+
+            modelRoot = new THREE.Group();
+            modelRoot.name = 'ARModelRoot';
+
+            modelRoot.position.set(
+                experienceData.position.x,
+                experienceData.position.y,
+                experienceData.position.z
             );
 
-            return;
-        }
-
-        loadedModel = model;
-
-        const object3D = loadedModel.object;
-
-        if (!object3D?.isObject3D) {
-            throw new Error(
-                'Fragments no devolvió un THREE.Object3D válido.'
+            modelRoot.rotation.set(
+                THREE.MathUtils.degToRad(experienceData.rotation.x),
+                THREE.MathUtils.degToRad(experienceData.rotation.y),
+                THREE.MathUtils.degToRad(experienceData.rotation.z)
             );
+
+            modelRoot.scale.setScalar(experienceData.scale);
+
+            modelRoot.visible = false;
+
+            coordinateRoot.add(modelRoot);
+
+            log('Jerarquía de escena creada:', {
+                planeWidth: experienceData.planeWidth,
+                planeHeight: experienceData.planeHeight,
+                scale: experienceData.scale,
+                position: experienceData.position,
+                rotation: experienceData.rotation,
+            });
         }
 
-        // That Open utiliza la cámara de Three.js para
-        // gestionar la visibilidad y actualización del modelo.
-        loadedModel.useCamera(camera);
-
-        if (object3D.parent !== modelRoot) {
-            modelRoot.add(object3D);
-        }
-
-        modelAttached = true;
-
-        modelRoot.updateMatrixWorld(true);
-
-        console.log('[AR Viewer] Modelo adjuntado:', {
-            modelId: loadedModel.modelId,
-            objectType: object3D.type,
-            visible: object3D.visible,
-            parent: object3D.parent?.name,
-            children: object3D.children.length,
-        });
-
-        // Preparar actualización inicial de Fragments.
-        fragments.core.update(true);
-
-        setModelStatus('Modelo BIM cargado.');
-
-        console.log('[AR Viewer] ATTACH completado.');
-    }
-
-    // =========================================================
-    // MINDAR
-    // =========================================================
-
-    async function initializeMindAR() {
-        if (initialized) return;
-
-        if (initializing) {
-            throw new Error(
-                'El visualizador todavía se está inicializando.'
-            );
-        }
-
-        initializing = true;
-
-        try {
-            validateDependencies();
+        function initializeMindAR() {
+            log('Inicializando MindAR...');
 
             mindarThree = new MindARThree({
                 container: cameraContainer,
                 imageTargetSrc: experienceData.mindUrl,
                 maxTrack: 1,
-
                 uiLoading: 'no',
                 uiScanning: 'no',
                 uiError: 'no',
@@ -564,820 +382,522 @@ function initARViewer(root) {
 
             renderer.setClearColor(0x000000, 0);
 
-            scene.add(
-                new THREE.HemisphereLight(
-                    0xffffff,
-                    0x777777,
-                    2
-                )
+            const hemisphereLight = new THREE.HemisphereLight(
+                0xffffff,
+                0x444444,
+                2
             );
+
+            scene.add(hemisphereLight);
 
             const directionalLight = new THREE.DirectionalLight(
                 0xffffff,
                 2
             );
 
-            directionalLight.position.set(1, 3, 2);
-
+            directionalLight.position.set(1, 2, 3);
             scene.add(directionalLight);
 
-            // Crear el anchor de MindAR.
             anchor = mindarThree.addAnchor(0);
 
-            // Conversión del sistema de coordenadas del editor.
-            coordinateRoot = new THREE.Group();
+            initializeSceneHierarchy();
 
-            coordinateRoot.name = 'ARCoordinateRoot';
-
-            coordinateRoot.rotation.x = Math.PI / 2;
-
-            coordinateRoot.scale.setScalar(
-                1 / experienceData.planeWidth
-            );
-
-            anchor.group.add(coordinateRoot);
-
-            // Grupo que contiene el modelo BIM.
-            modelRoot = new THREE.Group();
-
-            modelRoot.name = 'ARExperienceModel';
-
-            modelRoot.position.set(
-                experienceData.position.x,
-                experienceData.position.y,
-                experienceData.position.z
-            );
-
-            modelRoot.rotation.set(
-                THREE.MathUtils.degToRad(
-                    experienceData.rotation.x
-                ),
-                THREE.MathUtils.degToRad(
-                    experienceData.rotation.y
-                ),
-                THREE.MathUtils.degToRad(
-                    experienceData.rotation.z
-                )
-            );
-
-            // Se conserva la escala configurada en la experiencia.
-            modelRoot.scale.setScalar(
-                experienceData.scale
-            );
-
-            coordinateRoot.add(modelRoot);
-
-            // Eventos de seguimiento de imagen.
             anchor.onTargetFound = () => {
-                console.log('[AR Viewer] TARGET ENCONTRADO:', {
-                    anchorVisible: anchor.group.visible,
-                    modelRootVisible: modelRoot.visible,
-                    modelVisible: loadedModel?.object?.visible,
-                    modelChildren: loadedModel?.object?.children?.length,
-                });
+                if (disposed) return;
+
+                log('Marcador detectado.');
+
+                targetVisible = true;
+                trackingPoseInitialized = false;
+                lastTrackingFrame = 0;
+
+                if (trackingRoot) trackingRoot.visible = true;
+                if (modelRoot && loadedModel) modelRoot.visible = true;
 
                 setTargetState(true);
             };
 
             anchor.onTargetLost = () => {
-                console.log('[AR Viewer] TARGET PERDIDO:', {
-                    anchorVisible: anchor.group.visible,
-                    modelRootVisible: modelRoot.visible,
-                    modelVisible: loadedModel?.object?.visible,
-                });
+                if (disposed) return;
+
+                log('Marcador perdido.');
+
+                targetVisible = false;
+                trackingPoseInitialized = false;
+                lastTrackingFrame = 0;
+
+                if (trackingRoot) trackingRoot.visible = false;
+                if (modelRoot) modelRoot.visible = false;
 
                 setTargetState(false);
             };
 
-            await initializeFragments();
+            log('MindAR inicializado.');
 
-            if (disposed) {
-                throw new Error(
-                    'El visualizador fue cerrado.'
-                );
+            return initializeFragments();
+        }
+
+        function updateSmoothedTracking() {
+            if (
+                !anchor ||
+                !trackingRoot ||
+                !targetVisible ||
+                disposed
+            ) {
+                return;
             }
 
-            initialized = true;
+            const now = performance.now();
 
-            console.log(
-                '[AR Viewer] MindAR y Fragments preparados.'
+            const delta = lastTrackingFrame
+                ? Math.min((now - lastTrackingFrame) / 1000, 0.05)
+                : 0;
+
+            lastTrackingFrame = now;
+
+            /*
+             * Obtener la matriz mundial del anchor después de que MindAR
+             * haya actualizado la pose del marcador.
+             */
+            anchor.group.updateMatrixWorld(true);
+
+            anchor.group.matrixWorld.decompose(
+                trackingPosition,
+                trackingQuaternion,
+                trackingScale
             );
 
-        } finally {
-            initializing = false;
-        }
-    }
-
-    // =========================================================
-    // CARGAR MODELO FRAG GENERADO DESDE IFC
-    // =========================================================
-
-    async function loadModel() {
-        if (loadingModel) {
-            throw new Error(
-                'El modelo ya se está cargando.'
-            );
-        }
-
-        activeFragmentId = `ar-viewer-${experienceData.id}`;
-
-        const existingModel = fragments.list.get(
-            activeFragmentId
-        );
-
-        if (existingModel) {
-            console.log(
-                '[AR Viewer] Reutilizando modelo FRAG existente.'
-            );
-
-            attachLoadedModel(existingModel);
-
-            return;
-        }
-
-        loadingModel = true;
-
-        try {
-            console.log(
-                '[AR Viewer] 1. Iniciando descarga del modelo:',
-                experienceData.fragUrl
-            );
-
-            const response = await fetch(
-                experienceData.fragUrl
-            );
-
-            console.log('[AR Viewer] 2. Respuesta FRAG:', {
-                status: response.status,
-                ok: response.ok,
-                contentType: response.headers.get('content-type'),
-            });
-
-            if (!response.ok) {
-                throw new Error(
-                    `Error HTTP al descargar FRAG: ${response.status}`
-                );
-            }
-
-            const buffer = await response.arrayBuffer();
-
-            console.log(
-                '[AR Viewer] 3. Buffer recibido:',
-                buffer.byteLength
-            );
-
-            if (!buffer.byteLength) {
-                throw new Error(
-                    'El archivo FRAG está vacío.'
-                );
-            }
-
-            if (disposed) return;
-
-            console.log(
-                '[AR Viewer] 4. Ejecutando fragments.core.load()...'
-            );
-
-            await fragments.core.load(buffer, {
-                modelId: activeFragmentId,
-            });
-
-            console.log(
-                '[AR Viewer] 5. fragments.core.load() terminó.'
-            );
-
-            if (disposed) return;
-
-            const model = fragments.list.get(
-                activeFragmentId
-            );
-
-            console.log(
-                '[AR Viewer] 6. Modelo obtenido:',
-                model
-            );
-
-            if (!model) {
-                throw new Error(
-                    `No se encontró el modelo ${activeFragmentId} en fragments.list.`
-                );
-            }
-
-            attachLoadedModel(model);
-
-            fragments.core.update(true);
-
-            console.log(
-                '[AR Viewer] 7. Modelo adjuntado a la escena.'
-            );
-
-        } finally {
-            loadingModel = false;
-        }
-    }
-
-    // =========================================================
-    // RENDERIZADO THREE.JS + THAT OPEN FRAGMENTS
-    // =========================================================
-
-    function startRenderLoop() {
-        if (!renderer || !scene || !camera) {
-            throw new Error(
-                'No se puede iniciar el renderizado: faltan renderer, scene o camera.'
-            );
-        }
-
-        // Evitar que queden errores antiguos ocultando
-        // posibles errores de esta sesión.
-        fragmentsUpdateErrorLogged = false;
-        renderErrorLogged = false;
-        fragmentsDiagnosticDone = false;
-
-        renderer.setAnimationLoop(() => {
-            if (disposed || !running) return;
-
-            try {
-                // 1. Actualizar los modelos BIM de That Open.
-                if (fragments && loadedModel) {
-                    try {
-                        fragments.core.update();
-
-                    } catch (error) {
-                        if (!fragmentsUpdateErrorLogged) {
-                            fragmentsUpdateErrorLogged = true;
-
-                            console.error(
-                                '[AR Viewer] Error actualizando Fragments:',
-                                error
-                            );
-                        }
-                    }
-                }
-
-                // 2. Renderizar la escena de MindAR.
-                renderer.render(scene, camera);
-
-                // 3. Diagnosticar después del primer render.
-                diagnoseFragments();
-
-            } catch (error) {
-                if (!renderErrorLogged) {
-                    renderErrorLogged = true;
-
-                    console.error(
-                        '[AR Viewer] Error en el renderizado Three.js:',
-                        error
-                    );
-                }
-            }
-        });
-
-        console.log(
-            '[AR Viewer] Bucle de renderizado Three.js + Fragments iniciado.'
-        );
-    }
-
-    function stopRenderLoop() {
-        if (renderer) {
-            renderer.setAnimationLoop(null);
-
-            console.log(
-                '[AR Viewer] Bucle de renderizado detenido.'
-            );
-        }
-    }
-
-    // =========================================================
-    // REDIMENSIONAMIENTO
-    // =========================================================
-
-    function setupResizeObserver() {
-        if (
-            !cameraContainer ||
-            typeof ResizeObserver === 'undefined'
-        ) {
-            return;
-        }
-
-        resizeObserver = new ResizeObserver(() => {
-            if (!renderer || disposed) return;
-
-            const width = cameraContainer.clientWidth;
-            const height = cameraContainer.clientHeight;
-
-            if (!width || !height) return;
-
-            renderer.setSize(width, height);
-
-            console.log(
-                '[AR Viewer] Renderer redimensionado:',
-                { width, height }
-            );
-        });
-
-        resizeObserver.observe(cameraContainer);
-    }
-
-    // =========================================================
-    // INICIAR EXPERIENCIA
-    // =========================================================
-
-    async function startExperience() {
-        if (starting || running || disposed) return;
-
-        starting = true;
-
-        hideError();
-
-        showLoading(
-            'Preparando el motor de realidad aumentada...'
-        );
-
-        if (startButton) {
-            startButton.disabled = true;
-        }
-
-        try {
-            if (!initialized) {
-                await initializeMindAR();
-            }
-
-            if (disposed) return;
-
-            showLoading('Cargando modelo BIM...');
-
-            await loadModel();
-
-            if (disposed) return;
-
-            showLoading('Solicitando acceso a la cámara...');
-
-            cameraScreen?.classList.remove('d-none');
-
-            // 1. Iniciar MindAR y su cámara.
-            await mindarThree.start();
-
-            cameraStarted = true;
-
-            if (disposed) {
-                stopRenderLoop();
-
-                await mindarThree.stop();
-
-                cameraStarted = false;
+            /*
+             * Primera detección: copiar directamente la pose para evitar
+             * que el modelo aparezca desplazándose desde el origen.
+             */
+            if (!trackingPoseInitialized) {
+                trackingRoot.position.copy(trackingPosition);
+                trackingRoot.quaternion.copy(trackingQuaternion);
+                trackingRoot.scale.copy(trackingScale);
+
+                trackingPoseInitialized = true;
+
+                trackingRoot.updateMatrixWorld(true);
 
                 return;
             }
 
-            // 2. Marcar la experiencia como activa.
-            running = true;
-
-            // 3. Iniciar el renderizado explícito de Three.js.
-            //    Fragments se actualiza dentro del mismo ciclo.
-            startRenderLoop();
-
-            welcomeScreen?.classList.add('d-none');
-
-            hideLoading();
-
-            setTargetState(false);
-
-            console.log(
-                '[AR Viewer] Experiencia iniciada.'
+            /*
+             * Suavizado exponencial independiente del frame rate.
+             */
+            const alpha = 1 - Math.exp(
+                -trackingSmoothness * delta
             );
 
-        } catch (error) {
-            console.error(
-                '[AR Viewer] No se pudo iniciar la experiencia:',
-                error
+            trackingRoot.position.lerp(
+                trackingPosition,
+                alpha
             );
+
+            trackingRoot.quaternion.slerp(
+                trackingQuaternion,
+                alpha
+            );
+
+            trackingRoot.scale.lerp(
+                trackingScale,
+                alpha
+            );
+
+            trackingRoot.updateMatrixWorld(true);
+        }
+
+        function diagnoseFragments() {
+            if (!renderer || !loadedModel) return;
+
+            // Evitar generar mensajes excesivos en consola.
+            if (!diagnoseFragments.lastLog) {
+                diagnoseFragments.lastLog = performance.now();
+            }
+
+            const now = performance.now();
+
+            if (now - diagnoseFragments.lastLog < 5000) return;
+
+            diagnoseFragments.lastLog = now;
+
+            log('Diagnóstico:', {
+                targetVisible,
+                modelAttached,
+                modelVisible: modelRoot?.visible,
+                trackingVisible: trackingRoot?.visible,
+                calls: renderer.info.render.calls,
+                triangles: renderer.info.render.triangles,
+                geometries: renderer.info.memory.geometries,
+                textures: renderer.info.memory.textures,
+            });
+        }
+
+        function startRenderLoop() {
+            if (!renderer || !scene || !camera) {
+                throw new Error('El motor gráfico no está preparado.');
+            }
+
+            log('Iniciando ciclo de renderizado...');
+
+            animationErrorLogged = false;
+            fragmentsErrorLogged = false;
+
+            renderer.setAnimationLoop(() => {
+                if (disposed || !running) return;
+
+                try {
+                    if (fragments && loadedModel) {
+                        try {
+                            fragments.core.update();
+                        } catch (error) {
+                            if (!fragmentsErrorLogged) {
+                                fragmentsErrorLogged = true;
+                                console.error(
+                                    '[AR Viewer] Error actualizando Fragments:',
+                                    error
+                                );
+                            }
+                        }
+                    }
+
+                    updateSmoothedTracking();
+
+                    renderer.render(scene, camera);
+
+                    diagnoseFragments();
+                } catch (error) {
+                    if (!animationErrorLogged) {
+                        animationErrorLogged = true;
+
+                        console.error(
+                            '[AR Viewer] Error en renderizado:',
+                            error
+                        );
+                    }
+                }
+            });
+        }
+
+        function stopRenderLoop() {
+            if (renderer) {
+                renderer.setAnimationLoop(null);
+            }
+        }
+
+        function observeResize() {
+            if (!renderer || !cameraContainer) return;
+
+            resizeObserver?.disconnect();
+
+            resizeObserver = new ResizeObserver(() => {
+                if (!renderer || disposed) return;
+
+                const width = cameraContainer.clientWidth;
+                const height = cameraContainer.clientHeight;
+
+                if (width <= 0 || height <= 0) return;
+
+                renderer.setSize(width, height, false);
+            });
+
+            resizeObserver.observe(cameraContainer);
+        }
+
+        async function initialize() {
+            if (initialized || initializing) return;
+
+            initializing = true;
+            disposed = false;
+
+            try {
+                validateExperience();
+
+                showLoading('Inicializando motor AR...');
+
+                await initializeMindAR();
+
+                observeResize();
+
+                initialized = true;
+
+                log('Inicialización completada.');
+            } catch (error) {
+                console.error(
+                    '[AR Viewer] Error de inicialización:',
+                    error
+                );
+
+                showError(
+                    error.message || 'No se pudo inicializar la experiencia AR.'
+                );
+
+                throw error;
+            } finally {
+                initializing = false;
+                hideLoading();
+            }
+        }
+
+        async function startExperience() {
+            if (starting || running || disposed) return;
+
+            starting = true;
+
+            hideError();
+            showCamera();
+            showLoading('Preparando cámara y modelo 3D...');
+
+            try {
+                await initialize();
+
+                await loadModel();
+
+                setStatus('Iniciando cámara...', 'waiting');
+
+                await mindarThree.start();
+
+                cameraStarted = true;
+                running = true;
+
+                startRenderLoop();
+
+                setTargetState(false);
+
+                log('Experiencia iniciada.');
+            } catch (error) {
+                console.error(
+                    '[AR Viewer] Error iniciando experiencia:',
+                    error
+                );
+
+                running = false;
+
+                showError(
+                    error.message || 'No se pudo iniciar la experiencia AR.'
+                );
+            } finally {
+                starting = false;
+                hideLoading();
+            }
+        }
+
+        async function stopExperience() {
+            if (disposed) return;
+
+            log('Deteniendo experiencia...');
 
             running = false;
+            targetVisible = false;
+            trackingPoseInitialized = false;
+            lastTrackingFrame = 0;
 
             stopRenderLoop();
 
-            // No llamar stop() si MindAR nunca llegó a iniciarse.
+            if (trackingRoot) trackingRoot.visible = false;
+            if (modelRoot) modelRoot.visible = false;
+
             if (cameraStarted && mindarThree) {
                 try {
                     await mindarThree.stop();
-
-                } catch (stopError) {
+                } catch (error) {
                     console.warn(
-                        '[AR Viewer] No se pudo detener MindAR:',
-                        stopError
+                        '[AR Viewer] Error deteniendo cámara:',
+                        error
+                    );
+                }
+            }
+
+            cameraStarted = false;
+
+            setStatus('Experiencia detenida', 'info');
+
+            log('Experiencia detenida.');
+        }
+
+        async function disposeViewer() {
+            if (disposed) return;
+
+            log('Liberando recursos...');
+
+            await stopExperience();
+
+            disposed = true;
+
+            resizeObserver?.disconnect();
+            resizeObserver = null;
+
+            try {
+                if (loadedModel?.object?.parent) {
+                    loadedModel.object.parent.remove(
+                        loadedModel.object
                     );
                 }
 
-                cameraStarted = false;
+                loadedModel = null;
+
+                if (components) {
+                    components.dispose();
+                }
+            } catch (error) {
+                console.warn(
+                    '[AR Viewer] Error liberando componentes:',
+                    error
+                );
             }
 
-            cameraScreen?.classList.add('d-none');
+            if (workerBlobUrl) {
+                URL.revokeObjectURL(workerBlobUrl);
+                workerBlobUrl = null;
+            }
 
-            showError(
-                error.message ||
-                'No se pudo iniciar la experiencia AR.'
-            );
+            if (renderer) {
+                renderer.setAnimationLoop(null);
+                renderer.dispose();
+            }
 
-        } finally {
+            components = null;
+            fragments = null;
+            mindarThree = null;
+            renderer = null;
+            scene = null;
+            camera = null;
+            anchor = null;
+
+            trackingRoot = null;
+            coordinateRoot = null;
+            modelRoot = null;
+
+            initialized = false;
+            initializing = false;
             starting = false;
-
-            if (startButton && !disposed) {
-                startButton.disabled = false;
-            }
-        }
-    }
-
-    // =========================================================
-    // DETENER EXPERIENCIA
-    // =========================================================
-
-    async function stopExperience() {
-        running = false;
-
-        // Detener primero el renderizado.
-        stopRenderLoop();
-
-        if (cameraStarted && mindarThree) {
-            try {
-                await mindarThree.stop();
-
-            } catch (error) {
-                console.warn(
-                    '[AR Viewer] Error deteniendo la cámara:',
-                    error
-                );
-            }
-
+            running = false;
             cameraStarted = false;
+            loadingModel = false;
+            modelAttached = false;
+
+            targetVisible = false;
+            trackingPoseInitialized = false;
+            lastTrackingFrame = 0;
+
+            log('Recursos liberados.');
         }
 
-        cameraScreen?.classList.add('d-none');
-
-        if (!disposed) {
-            welcomeScreen?.classList.remove('d-none');
+        function handleStart() {
+            startExperience();
         }
 
-        setStatus(
-            'Experiencia detenida.',
-            'muted'
-        );
+        function handleExit() {
+            stopExperience().finally(() => {
+                showWelcome();
+                hideError();
+            });
+        }
+
+        function handleRetry() {
+            hideError();
+            startExperience();
+        }
+
+        startButton?.addEventListener('click', handleStart);
+        exitButton?.addEventListener('click', handleExit);
+        stopButton?.addEventListener('click', handleExit);
+        retryButton?.addEventListener('click', handleRetry);
+
+        const instance = {
+            start: startExperience,
+            stop: stopExperience,
+            dispose: disposeViewer,
+        };
+
+        instances.set(root, instance);
+
+        log('Eventos registrados.');
+
+        return instance;
     }
 
-    // =========================================================
-    // LIBERAR RECURSOS
-    // =========================================================
-
-    async function disposeViewer() {
-        if (disposed) return;
-
-        disposed = true;
-
-        running = false;
-
-        // Detener el ciclo de renderizado.
-        stopRenderLoop();
-
-        resizeObserver?.disconnect();
-        resizeObserver = null;
-
-        if (cameraStarted && mindarThree) {
-            try {
-                await mindarThree.stop();
-
-            } catch (error) {
-                console.warn(
-                    '[AR Viewer] Error cerrando MindAR:',
-                    error
-                );
+    function scanViewers() {
+        document.querySelectorAll('[data-ar-viewer]').forEach((root) => {
+            if (!instances.has(root)) {
+                initARViewer(root);
             }
+        });
+    }
 
-            cameraStarted = false;
-        }
+    function cleanupViewers() {
+        document.querySelectorAll('[data-ar-viewer]').forEach((root) => {
+            const instance = instances.get(root);
 
-        try {
-            if (
-                fragments &&
-                activeFragmentId &&
-                fragments.list.get(activeFragmentId)
-            ) {
-                await fragments.core.disposeModel(
-                    activeFragmentId
-                );
+            if (instance) {
+                instance.dispose();
+                instances.delete(root);
             }
-
-        } catch (error) {
-            console.warn(
-                '[AR Viewer] Error liberando el modelo:',
-                error
-            );
-        }
-
-        try {
-            if (components) {
-                await components.dispose();
-            }
-
-        } catch (error) {
-            console.warn(
-                '[AR Viewer] Error liberando componentes OBC:',
-                error
-            );
-        }
-
-        if (workerBlobUrl) {
-            URL.revokeObjectURL(workerBlobUrl);
-            workerBlobUrl = null;
-        }
-
-        loadedModel = null;
-        modelAttached = false;
-
-        fragments = null;
-        components = null;
-        mindarThree = null;
-
-        renderer = null;
-        scene = null;
-        camera = null;
-        anchor = null;
-
-        coordinateRoot = null;
-        modelRoot = null;
-
-        initialized = false;
-
-        delete root.dataset.arViewerInitialized;
-
-        console.log(
-            '[AR Viewer] Recursos liberados.'
-        );
-    }
-
-    // =========================================================
-    // EVENTOS
-    // =========================================================
-
-    function bindEvents() {
-        startButton?.addEventListener(
-            'click',
-            handleStart
-        );
-
-        stopButton?.addEventListener(
-            'click',
-            handleStop
-        );
-
-        exitButton?.addEventListener(
-            'click',
-            handleStop
-        );
-
-        retryButton?.addEventListener(
-            'click',
-            handleRetry
-        );
-    }
-
-    function handleStart(event) {
-        event.preventDefault();
-
-        startExperience();
-    }
-
-    function handleStop(event) {
-        event.preventDefault();
-
-        stopExperience();
-    }
-
-    function handleRetry(event) {
-        event.preventDefault();
-
-        startExperience();
-    }
-
-    // =========================================================
-    // BOOT
-    // =========================================================
-
-    function boot() {
-        if (!cameraContainer) {
-            throw new Error(
-                'No se encontró el contenedor de cámara AR.'
-            );
-        }
-
-        bindEvents();
-
-        setupResizeObserver();
-
-        setStatus(
-            'Experiencia lista para iniciar.',
-            'success'
-        );
-
-        setModelStatus(
-            'Modelo pendiente de carga.'
-        );
-
-        console.log(
-            '[AR Viewer] Eventos registrados.'
-        );
-    }
-
-    try {
-        boot();
-
-    } catch (error) {
-        console.error(
-            '[AR Viewer] Error durante boot:',
-            error
-        );
-
-        delete root.dataset.arViewerInitialized;
-
-        showError(error.message);
-
-        throw error;
-    }
-
-    return disposeViewer;
-}
-
-// =============================================================
-// LIVEWIRE: REGISTRO E INICIALIZACIÓN
-// =============================================================
-
-(() => {
-    const initializedViewers = new WeakMap();
-
-    function initializeRoot(root) {
-        if (
-            !root ||
-            !root.matches?.('[data-ar-viewer]')
-        ) {
-            return;
-        }
-
-        if (initializedViewers.has(root)) {
-            return;
-        }
-
-        console.log(
-            '[AR Viewer] Detectado en DOM.'
-        );
-
-        try {
-            const dispose = initARViewer(root);
-
-            initializedViewers.set(root, dispose);
-
-            console.log(
-                '[AR Viewer] Inicialización completada.'
-            );
-
-        } catch (error) {
-            console.error(
-                '[AR Viewer] No se pudo inicializar:',
-                error
-            );
-        }
-    }
-
-    function scan(container = document) {
-        if (container.matches?.('[data-ar-viewer]')) {
-            initializeRoot(container);
-        }
-
-        container.querySelectorAll?.(
-            '[data-ar-viewer]'
-        ).forEach(root => {
-            initializeRoot(root);
         });
     }
 
-    function cleanup(container) {
-        if (!container) return;
+    if (!window.__bimnovaARViewerEventsRegistered) {
+        window.__bimnovaARViewerEventsRegistered = true;
 
-        const roots = [];
+        document.addEventListener('DOMContentLoaded', scanViewers);
 
-        if (container.matches?.('[data-ar-viewer]')) {
-            roots.push(container);
-        }
+        document.addEventListener('livewire:navigated', scanViewers);
 
-        container.querySelectorAll?.(
-            '[data-ar-viewer]'
-        ).forEach(root => {
-            roots.push(root);
-        });
+        document.addEventListener('livewire:navigating', cleanupViewers);
 
-        roots.forEach(root => {
-            const dispose = initializedViewers.get(root);
+        document.addEventListener('livewire:init', () => {
+            if (!window.Livewire) return;
 
-            if (!dispose) return;
+            window.Livewire.hook('component.init', ({ component }) => {
+                const root = component.el?.matches?.('[data-ar-viewer]')
+                    ? component.el
+                    : component.el?.querySelector?.('[data-ar-viewer]');
 
-            dispose();
+                if (root) initARViewer(root);
+            });
 
-            initializedViewers.delete(root);
+            window.Livewire.hook('morph.added', ({ el }) => {
+                if (el.matches?.('[data-ar-viewer]')) {
+                    initARViewer(el);
+                }
+
+                el.querySelectorAll?.('[data-ar-viewer]').forEach(initARViewer);
+            });
+
+            window.Livewire.hook('morph.removing', ({ el }) => {
+                const root = el.matches?.('[data-ar-viewer]')
+                    ? el
+                    : el.querySelector?.('[data-ar-viewer]');
+
+                if (!root) return;
+
+                const instance = instances.get(root);
+
+                if (instance) {
+                    instance.dispose();
+                    instances.delete(root);
+                }
+            });
         });
     }
 
-    function registerLivewireHooks() {
-        if (
-            !window.Livewire ||
-            window.__arViewerHooksRegistered
-        ) {
-            return;
-        }
-
-        window.__arViewerHooksRegistered = true;
-
-        window.Livewire.hook(
-            'component.init',
-            ({ component, cleanup: componentCleanup }) => {
-                const element = component.el;
-
-                scan(element);
-
-                componentCleanup(() => {
-                    cleanup(element);
-                });
-            }
-        );
-
-        window.Livewire.hook(
-            'morph.added',
-            ({ el }) => {
-                scan(el);
-            }
-        );
-
-        window.Livewire.hook(
-            'morph.removing',
-            ({ el }) => {
-                cleanup(el);
-            }
-        );
-
-        console.log(
-            '[AR Viewer] Hooks de Livewire registrados.'
-        );
-
-        scan(document);
-    }
-
-    function startObserver() {
-        scan(document);
-
-        const observer = new MutationObserver(mutations => {
-            for (const mutation of mutations) {
-                mutation.addedNodes.forEach(node => {
-                    if (
-                        node.nodeType === Node.ELEMENT_NODE
-                    ) {
-                        scan(node);
-                    }
-                });
-
-                mutation.removedNodes.forEach(node => {
-                    if (
-                        node.nodeType === Node.ELEMENT_NODE
-                    ) {
-                        cleanup(node);
-                    }
-                });
-            }
+    /*
+     * MutationObserver como respaldo para navegación dinámica.
+     */
+    if (!window.__bimnovaARViewerObserver) {
+        window.__bimnovaARViewerObserver = new MutationObserver(() => {
+            scanViewers();
         });
 
-        observer.observe(
+        window.__bimnovaARViewerObserver.observe(
             document.documentElement,
             {
                 childList: true,
                 subtree: true,
             }
         );
-
-        window.__arViewerObserver = observer;
     }
 
-    if (window.Livewire) {
-        registerLivewireHooks();
-    }
-
-    document.addEventListener(
-        'livewire:init',
-        registerLivewireHooks,
-        { once: true }
-    );
-
-    document.addEventListener(
-        'DOMContentLoaded',
-        startObserver,
-        { once: true }
-    );
-
-    if (document.readyState !== 'loading') {
-        startObserver();
-    }
+    scanViewers();
 })();
