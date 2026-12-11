@@ -100,10 +100,12 @@
         const trackingSmoothness = 18;
 
         // ==========================================
-        // CORTE HORIZONTAL
+        // ESTADO DEL CORTE HORIZONTAL
         // ==========================================
 
         let sectionPlane = null;
+        let sectionLocalPlane = null;
+
         let sectionEnabled = false;
         let sectionProgress = 0;
 
@@ -113,10 +115,10 @@
 
         let sectionMaterials = [];
         let sectionControls = null;
+        let sectionBoundsAvailable = false;
 
         const sectionNormal = new THREE.Vector3(0, -1, 0);
         const sectionPoint = new THREE.Vector3();
-        const sectionInverseMatrix = new THREE.Matrix4();
 
         function log(...args) {
             console.log('[AR Viewer]', ...args);
@@ -207,7 +209,7 @@
         }
 
         // ==========================================
-        // INICIALIZACIÓN FRAGMENTS
+        // FRAGMENTS
         // ==========================================
 
         async function initializeFragments() {
@@ -252,10 +254,6 @@
             log('Fragments inicializado.');
         }
 
-        // ==========================================
-        // ADJUNTAR MODELO
-        // ==========================================
-
         function attachLoadedModel(model) {
             if (!model || disposed || !modelRoot) return;
 
@@ -277,7 +275,7 @@
 
                 fragments?.core.update(true);
 
-                // Preparar los materiales para el corte.
+                // Crear primero los controles y luego preparar el plano.
                 initializeSectionCut();
 
                 setModelStatus('Modelo cargado');
@@ -390,7 +388,7 @@
         }
 
         // ==========================================
-        // INICIALIZACIÓN MINDAR
+        // MINDAR
         // ==========================================
 
         function initializeMindAR() {
@@ -414,8 +412,6 @@
             );
 
             renderer.setClearColor(0x000000, 0);
-
-            // Necesario para que Three.js aplique clipping local.
             renderer.localClippingEnabled = true;
 
             const hemisphereLight = new THREE.HemisphereLight(
@@ -474,7 +470,236 @@
         }
 
         // ==========================================
-        // CORTE: OBTENER DIMENSIONES DEL MODELO
+        // CORTE: CONTROLES
+        // ==========================================
+
+        function createSectionControls() {
+            if (!cameraScreen || sectionControls) return;
+
+            const panel = document.createElement('div');
+
+            panel.dataset.arSectionControls = '';
+
+            Object.assign(panel.style, {
+                position: 'fixed',
+                top: '90px',
+                right: '12px',
+                zIndex: '100',
+                width: 'min(230px, calc(100% - 24px))',
+                padding: '12px',
+                border: '1px solid rgba(255,255,255,.16)',
+                borderRadius: '12px',
+                background: 'rgba(27,29,34,.96)',
+                color: '#e5e7eb',
+                boxShadow: '0 5px 25px rgba(0,0,0,.35)',
+                backdropFilter: 'blur(12px)',
+                fontFamily: 'inherit',
+                pointerEvents: 'auto',
+            });
+
+            const header = document.createElement('div');
+
+            Object.assign(header.style, {
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                marginBottom: '12px',
+            });
+
+            const title = document.createElement('strong');
+            title.textContent = 'Seccionado';
+
+            Object.assign(title.style, {
+                fontSize: '14px',
+            });
+
+            const toggleButton = document.createElement('button');
+
+            toggleButton.type = 'button';
+            toggleButton.textContent = 'Activar';
+
+            Object.assign(toggleButton.style, {
+                border: '1px solid rgba(245,158,11,.4)',
+                borderRadius: '6px',
+                padding: '7px 11px',
+                background: '#b97708',
+                color: '#fff',
+                fontSize: '12px',
+                cursor: 'pointer',
+            });
+
+            header.append(title, toggleButton);
+
+            const description = document.createElement('div');
+
+            description.textContent =
+                'Corte horizontal desde arriba hacia abajo';
+
+            Object.assign(description.style, {
+                marginBottom: '12px',
+                color: '#aab3c2',
+                fontSize: '11px',
+                lineHeight: '1.4',
+            });
+
+            const sliderHeader = document.createElement('div');
+
+            Object.assign(sliderHeader.style, {
+                display: 'flex',
+                justifyContent: 'space-between',
+                marginBottom: '5px',
+                fontSize: '11px',
+            });
+
+            const sliderLabel = document.createElement('span');
+            sliderLabel.textContent = 'Altura del corte';
+
+            const valueLabel = document.createElement('strong');
+            valueLabel.textContent = '0 %';
+
+            sliderHeader.append(sliderLabel, valueLabel);
+
+            const slider = document.createElement('input');
+
+            slider.type = 'range';
+            slider.min = '0';
+            slider.max = '100';
+            slider.step = '0.5';
+            slider.value = '0';
+            slider.disabled = true;
+
+            Object.assign(slider.style, {
+                display: 'block',
+                width: '100%',
+                margin: '4px 0 10px',
+                accentColor: '#f59e0b',
+                cursor: 'pointer',
+            });
+
+            const sliderLabels = document.createElement('div');
+
+            Object.assign(sliderLabels.style, {
+                display: 'flex',
+                justifyContent: 'space-between',
+                color: '#9299a5',
+                fontSize: '10px',
+            });
+
+            const topLabel = document.createElement('span');
+            topLabel.textContent = 'Arriba';
+
+            const bottomLabel = document.createElement('span');
+            bottomLabel.textContent = 'Abajo';
+
+            sliderLabels.append(topLabel, bottomLabel);
+
+            const resetButton = document.createElement('button');
+
+            resetButton.type = 'button';
+            resetButton.textContent = 'Restablecer corte';
+
+            Object.assign(resetButton.style, {
+                width: '100%',
+                marginTop: '12px',
+                padding: '8px',
+                border: '1px solid rgba(255,255,255,.12)',
+                borderRadius: '6px',
+                background: '#353943',
+                color: '#fff',
+                fontSize: '11px',
+                cursor: 'pointer',
+            });
+
+            const help = document.createElement('div');
+
+            help.textContent = 'Activa el corte para mover el plano.';
+
+            Object.assign(help.style, {
+                marginTop: '9px',
+                color: '#9299a5',
+                fontSize: '10px',
+            });
+
+            panel.append(
+                header,
+                description,
+                sliderHeader,
+                slider,
+                sliderLabels,
+                resetButton,
+                help
+            );
+
+            cameraScreen.appendChild(panel);
+
+            toggleButton.addEventListener('click', () => {
+                if (!sectionBoundsAvailable) {
+                    log('El corte todavía no tiene dimensiones disponibles.');
+                    return;
+                }
+
+                enableSectionCut(!sectionEnabled);
+            });
+
+            slider.addEventListener('input', () => {
+                setSectionProgress(slider.value);
+            });
+
+            resetButton.addEventListener('click', resetSectionCut);
+
+            sectionControls = {
+                panel,
+                toggleButton,
+                slider,
+                valueLabel,
+                resetButton,
+                help,
+            };
+
+            updateSectionUI();
+
+            log('Controles de corte creados.');
+        }
+
+        function updateSectionUI() {
+            if (!sectionControls) return;
+
+            const {
+                toggleButton,
+                slider,
+                valueLabel,
+                help,
+            } = sectionControls;
+
+            toggleButton.textContent = sectionEnabled
+                ? 'Desactivar'
+                : 'Activar';
+
+            toggleButton.style.background = sectionEnabled
+                ? '#374151'
+                : '#b97708';
+
+            toggleButton.disabled = !sectionBoundsAvailable;
+
+            slider.disabled = !sectionEnabled || !sectionBoundsAvailable;
+            slider.value = String(sectionProgress);
+
+            valueLabel.textContent = `${Math.round(sectionProgress)} %`;
+
+            if (!sectionBoundsAvailable) {
+                help.textContent =
+                    'Esperando las dimensiones del modelo para habilitar el corte.';
+            } else if (sectionEnabled) {
+                help.textContent =
+                    'Desliza para bajar el plano y descubrir el interior.';
+            } else {
+                help.textContent = 'Activa el corte para mover el plano.';
+            }
+        }
+
+        // ==========================================
+        // CORTE: LÍMITES DEL MODELO
         // ==========================================
 
         function getModelLocalBounds() {
@@ -518,18 +743,24 @@
         }
 
         // ==========================================
-        // CORTE: PREPARAR MATERIALES
+        // CORTE: INICIALIZACIÓN
         // ==========================================
 
         function initializeSectionCut() {
             if (!loadedModel?.object || !renderer) return;
 
+            // El panel se crea incluso si los límites no están disponibles.
+            createSectionControls();
+
             sectionMaterials = [];
+            sectionBoundsAvailable = false;
 
             const bounds = getModelLocalBounds();
 
             if (!bounds || bounds.isEmpty()) {
                 log('No se pudieron obtener las dimensiones del modelo.');
+
+                updateSectionUI();
                 return;
             }
 
@@ -537,15 +768,15 @@
             sectionMaxY = bounds.max.y;
             sectionHeight = sectionMaxY - sectionMinY;
 
-            if (sectionHeight <= 0) {
+            if (!Number.isFinite(sectionHeight) || sectionHeight <= 0) {
                 log('La altura del modelo no es válida.');
+
+                updateSectionUI();
                 return;
             }
 
+            sectionLocalPlane = new THREE.Plane();
             sectionPlane = new THREE.Plane();
-
-            // Normal hacia abajo: conserva la parte inferior.
-            sectionPlane.normal.copy(sectionNormal);
 
             sectionProgress = 0;
             sectionEnabled = false;
@@ -558,9 +789,12 @@
                     : [object.material];
 
                 materials.forEach((material) => {
-                    if (!material || sectionMaterials.some(
-                        (entry) => entry.material === material
-                    )) {
+                    if (
+                        !material ||
+                        sectionMaterials.some(
+                            (entry) => entry.material === material
+                        )
+                    ) {
                         return;
                     }
 
@@ -574,6 +808,8 @@
                 });
             });
 
+            sectionBoundsAvailable = true;
+
             log('Sistema de corte preparado:', {
                 minY: sectionMinY,
                 maxY: sectionMaxY,
@@ -581,46 +817,59 @@
                 materials: sectionMaterials.length,
             });
 
-            createSectionControls();
             updateSectionPlane();
             updateSectionUI();
         }
 
         // ==========================================
-        // CORTE: APLICAR PLANO
+        // CORTE: ACTUALIZACIÓN DEL PLANO
         // ==========================================
 
         function updateSectionPlane() {
-            if (!sectionPlane || !modelRoot) return;
-
-            /*
-             * Progreso 0:
-             * Plano por encima del modelo.
-             *
-             * Progreso 100:
-             * Plano en la parte inferior.
-             *
-             * El lado superior del modelo se elimina.
-             */
+            if (
+                !sectionLocalPlane ||
+                !sectionPlane ||
+                !modelRoot ||
+                !sectionBoundsAvailable
+            ) {
+                return;
+            }
 
             const progress = sectionProgress / 100;
 
-            const epsilon = Math.max(sectionHeight * 0.001, 0.00001);
+            const epsilon = Math.max(
+                sectionHeight * 0.001,
+                0.00001
+            );
+
+            /*
+             * 0 %: plano por encima del modelo.
+             * 100 %: plano en la parte inferior.
+             *
+             * La normal (0,-1,0) conserva la parte inferior
+             * y elimina progresivamente la parte superior.
+             */
 
             const cutHeight =
-                sectionMaxY + epsilon - (sectionHeight + epsilon) * progress;
+                sectionMaxY + epsilon -
+                (sectionHeight + epsilon) * progress;
 
             sectionPoint.set(0, cutHeight, 0);
 
-            // Definición del plano en coordenadas locales del modelo.
-            sectionPlane.setFromNormalAndCoplanarPoint(
+            // Plano original en coordenadas locales del modelo.
+            sectionLocalPlane.setFromNormalAndCoplanarPoint(
                 sectionNormal,
                 sectionPoint
             );
 
-            // Convertir el plano a coordenadas mundiales.
+            // Actualizar la matriz mundial del modelo.
             modelRoot.updateMatrixWorld(true);
 
+            // Copiar siempre desde el plano local original.
+            // Así evitamos transformar repetidamente el mismo plano.
+            sectionPlane.copy(sectionLocalPlane);
+
+            // Transformar una sola vez a coordenadas mundiales.
             sectionPlane.applyMatrix4(modelRoot.matrixWorld);
 
             sectionMaterials.forEach((entry) => {
@@ -632,13 +881,16 @@
                     const original = entry.originalClippingPlanes || [];
 
                     material.clippingPlanes = [
-                        ...original.filter((plane) => plane !== sectionPlane),
+                        ...original.filter(
+                            (plane) => plane !== sectionPlane
+                        ),
                         sectionPlane,
                     ];
                 } else {
-                    material.clippingPlanes = entry.originalClippingPlanes
-                        ? [...entry.originalClippingPlanes]
-                        : [];
+                    material.clippingPlanes =
+                        entry.originalClippingPlanes
+                            ? [...entry.originalClippingPlanes]
+                            : [];
                 }
 
                 material.clipIntersection =
@@ -649,17 +901,20 @@
         }
 
         function enableSectionCut(enabled) {
-            sectionEnabled = Boolean(enabled);
-
-            if (!sectionPlane) {
-                log('El plano de corte todavía no está preparado.');
+            if (!sectionBoundsAvailable) {
+                log('No se puede activar el corte: dimensiones no disponibles.');
                 return;
             }
+
+            sectionEnabled = Boolean(enabled);
 
             updateSectionPlane();
             updateSectionUI();
 
-            log('Corte horizontal:', sectionEnabled ? 'activado' : 'desactivado');
+            log(
+                'Corte horizontal:',
+                sectionEnabled ? 'activado' : 'desactivado'
+            );
         }
 
         function setSectionProgress(value) {
@@ -688,196 +943,6 @@
             log('Corte restablecido.');
         }
 
-        // ==========================================
-        // CORTE: INTERFAZ
-        // ==========================================
-
-        function createSectionControls() {
-            if (!cameraScreen || sectionControls) return;
-
-            const panel = document.createElement('div');
-
-            panel.dataset.arSectionControls = '';
-
-            Object.assign(panel.style, {
-                position: 'absolute',
-                top: '75px',
-                right: '12px',
-                zIndex: '25',
-                width: 'min(230px, calc(100% - 24px))',
-                padding: '12px',
-                border: '1px solid rgba(255,255,255,.13)',
-                borderRadius: '12px',
-                background: 'rgba(27,29,34,.94)',
-                color: '#e5e7eb',
-                boxShadow: '0 5px 25px rgba(0,0,0,.3)',
-                backdropFilter: 'blur(12px)',
-                fontFamily: 'inherit',
-            });
-
-            const header = document.createElement('div');
-
-            Object.assign(header.style, {
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '12px',
-            });
-
-            const title = document.createElement('strong');
-            title.textContent = 'Seccionado';
-
-            const toggleButton = document.createElement('button');
-            toggleButton.type = 'button';
-            toggleButton.textContent = 'Activar';
-
-            Object.assign(toggleButton.style, {
-                border: '1px solid rgba(245,158,11,.4)',
-                borderRadius: '6px',
-                padding: '6px 10px',
-                background: '#b97708',
-                color: '#fff',
-                fontSize: '12px',
-                cursor: 'pointer',
-            });
-
-            header.append(title, toggleButton);
-
-            const description = document.createElement('div');
-            description.textContent = 'Corte horizontal desde arriba hacia abajo';
-
-            Object.assign(description.style, {
-                marginBottom: '12px',
-                color: '#aab3c2',
-                fontSize: '11px',
-                lineHeight: '1.4',
-            });
-
-            const sliderHeader = document.createElement('div');
-
-            Object.assign(sliderHeader.style, {
-                display: 'flex',
-                justifyContent: 'space-between',
-                marginBottom: '5px',
-                fontSize: '11px',
-            });
-
-            const sliderLabel = document.createElement('span');
-            sliderLabel.textContent = 'Altura del corte';
-
-            const valueLabel = document.createElement('strong');
-            valueLabel.textContent = '0 %';
-
-            sliderHeader.append(sliderLabel, valueLabel);
-
-            const slider = document.createElement('input');
-
-            slider.type = 'range';
-            slider.min = '0';
-            slider.max = '100';
-            slider.step = '0.5';
-            slider.value = '0';
-            slider.disabled = true;
-
-            Object.assign(slider.style, {
-                width: '100%',
-                margin: '4px 0 10px',
-                accentColor: '#f59e0b',
-                cursor: 'pointer',
-            });
-
-            const sliderLabels = document.createElement('div');
-
-            Object.assign(sliderLabels.style, {
-                display: 'flex',
-                justifyContent: 'space-between',
-                color: '#9299a5',
-                fontSize: '10px',
-            });
-
-            const topLabel = document.createElement('span');
-            topLabel.textContent = 'Arriba';
-
-            const bottomLabel = document.createElement('span');
-            bottomLabel.textContent = 'Abajo';
-
-            sliderLabels.append(topLabel, bottomLabel);
-
-            const resetButton = document.createElement('button');
-
-            resetButton.type = 'button';
-            resetButton.textContent = 'Restablecer corte';
-
-            Object.assign(resetButton.style, {
-                width: '100%',
-                marginTop: '12px',
-                padding: '8px',
-                border: '1px solid rgba(255,255,255,.12)',
-                borderRadius: '6px',
-                background: '#353943',
-                color: '#fff',
-                fontSize: '11px',
-                cursor: 'pointer',
-            });
-
-            panel.append(
-                header,
-                description,
-                sliderHeader,
-                slider,
-                sliderLabels,
-                resetButton
-            );
-
-            cameraScreen.appendChild(panel);
-
-            toggleButton.addEventListener('click', () => {
-                enableSectionCut(!sectionEnabled);
-            });
-
-            slider.addEventListener('input', () => {
-                setSectionProgress(slider.value);
-            });
-
-            resetButton.addEventListener('click', resetSectionCut);
-
-            sectionControls = {
-                panel,
-                toggleButton,
-                slider,
-                valueLabel,
-                resetButton,
-            };
-
-            updateSectionUI();
-
-            log('Controles de corte creados.');
-        }
-
-        function updateSectionUI() {
-            if (!sectionControls) return;
-
-            const {
-                toggleButton,
-                slider,
-                valueLabel,
-            } = sectionControls;
-
-            toggleButton.textContent = sectionEnabled
-                ? 'Desactivar'
-                : 'Activar';
-
-            toggleButton.style.background = sectionEnabled
-                ? '#374151'
-                : '#b97708';
-
-            slider.disabled = !sectionEnabled;
-            slider.value = String(sectionProgress);
-
-            valueLabel.textContent = `${Math.round(sectionProgress)} %`;
-        }
-
         function disposeSectionCut() {
             sectionEnabled = false;
 
@@ -898,10 +963,14 @@
             sectionMaterials = [];
 
             sectionPlane = null;
+            sectionLocalPlane = null;
+
             sectionMinY = 0;
             sectionMaxY = 0;
             sectionHeight = 0;
+
             sectionProgress = 0;
+            sectionBoundsAvailable = false;
 
             sectionControls?.panel?.remove();
             sectionControls = null;
@@ -995,6 +1064,7 @@
                 trackingVisible: trackingRoot?.visible,
                 sectionEnabled,
                 sectionProgress,
+                sectionBoundsAvailable,
                 sectionMaterials: sectionMaterials.length,
                 calls: renderer.info.render.calls,
                 triangles: renderer.info.render.triangles,
@@ -1038,11 +1108,7 @@
 
                     updateSmoothedTracking();
 
-                    /*
-                     * El plano está definido en coordenadas mundiales.
-                     * Actualizarlo después del seguimiento para que
-                     * acompañe al modelo sin desplazarse.
-                     */
+                    // Actualizar el plano después del seguimiento.
                     if (sectionEnabled) {
                         updateSectionPlane();
                     }
@@ -1231,7 +1297,6 @@
             resizeObserver?.disconnect();
             resizeObserver = null;
 
-            // Restaurar materiales antes de liberar Fragments.
             disposeSectionCut();
 
             try {
@@ -1329,7 +1394,7 @@
     }
 
     // ==========================================
-    // INICIALIZACIÓN DE VISUALIZADORES
+    // DETECTAR VISUALIZADORES
     // ==========================================
 
     function scanViewers() {
