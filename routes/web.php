@@ -150,7 +150,14 @@ Route::get('/attachments/{id}', function ($id) {
 
 })->name('attachments.show');
 
+Route::livewire('/{hash}', '3d.ar-viewer')
+    ->where('hash', '[a-zA-Z0-9]{64}')
+    ->name('ar.viewer.public');
+
 Route::get(
     '/ar-resource/{hash}/{resource}',
-    [ARViewerResourceController::class, 'public']
-)->name('ar.viewer.public.resource');
+    [ARViewerResourceController::class, 'publicResource']
+)
+    ->where('hash', '[a-zA-Z0-9]{64}')
+    ->whereIn('resource', ['image', 'mind', 'frag'])
+    ->name('ar.viewer.public.resource');

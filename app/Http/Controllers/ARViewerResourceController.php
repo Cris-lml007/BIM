@@ -24,6 +24,11 @@ class ARViewerResourceController extends Controller
             404
         );
 
+        abort_unless(
+            $experience->visibility === 'private',
+            404
+        );
+
         $experience->loadMissing([
             'trackingImage',
             'model.model',
@@ -42,7 +47,7 @@ class ARViewerResourceController extends Controller
         string $resource
     ) {
         abort_unless(
-            preg_match('/^[a-fA-F0-9]{64}$/', $hash) === 1,
+            preg_match('/^[a-zA-Z0-9]{64}$/', $hash) === 1,
             404
         );
 

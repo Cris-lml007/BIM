@@ -5,9 +5,10 @@ use App\Models\Project;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Layout;
 use Livewire\Component;
 
-new class extends Component
+new #[Layout('layouts.viewer-ar')] class extends Component
 {
     public ?ARExperience $experience = null;
 
@@ -59,7 +60,7 @@ new class extends Component
     private function loadPublicExperience(string $hash): void
     {
         abort_unless(
-            preg_match('/^[a-fA-F0-9]{64}$/', $hash) === 1,
+            preg_match('/^[a-zA-Z0-9]{64}$/', $hash) === 1,
             404
         );
 
