@@ -17,7 +17,7 @@ new #[Layout('layouts.viewer-ar')] class extends Component
     public bool $isPublic = false;
 
     public function mount(
-        Project $project = null,
+        ?Project $project = null,
         $experience = null,
         $hash = null
     ): void {

@@ -1,26 +1,25 @@
-
 <div>
     <style>
-.ar-experience-modal-body {
-    max-height: calc(100vh - 220px);
-    overflow-y: auto !important;
-    overscroll-behavior: contain;
-}
+        .ar-experience-modal-body {
+            max-height: calc(100vh - 220px);
+            overflow-y: auto !important;
+            overscroll-behavior: contain;
+        }
 
-.ar-experience-modal-body::-webkit-scrollbar {
-    width: 7px;
-}
+        .ar-experience-modal-body::-webkit-scrollbar {
+            width: 7px;
+        }
 
-.ar-experience-modal-body::-webkit-scrollbar-thumb {
-    background: #adb5bd;
-    border-radius: 10px;
-}
+        .ar-experience-modal-body::-webkit-scrollbar-thumb {
+            background: #adb5bd;
+            border-radius: 10px;
+        }
 
-@media (max-width: 576px) {
-    .ar-experience-modal-body {
-        max-height: calc(100vh - 180px);
-    }
-}
+        @media (max-width: 576px) {
+            .ar-experience-modal-body {
+                max-height: calc(100vh - 180px);
+            }
+        }
     </style>
     <div class="container-fluid">
 
@@ -38,8 +37,7 @@
             </div>
 
             <div class="col-md-4 text-md-right mt-3 mt-md-0">
-                <a href="{{ route('app.project.ar.developer', $project) }}"
-                   class="btn btn-primary">
+                <a href="{{ route('app.project.ar.developer', $project) }}" class="btn btn-primary">
                     <i class="fas fa-plus mr-1"></i>
                     Crear experiencia
                 </a>
@@ -72,18 +70,15 @@
                                 </span>
                             </div>
 
-                            <input type="text"
-                                   class="form-control"
-                                   placeholder="Nombre de la experiencia..."
-                                   wire:model.live.debounce.400ms="search">
+                            <input type="text" class="form-control" placeholder="Nombre de la experiencia..."
+                                wire:model.live.debounce.400ms="search">
                         </div>
                     </div>
 
                     <div class="col-md-3">
                         <label>Estado</label>
 
-                        <select class="form-control"
-                                wire:model.live="filterStatus">
+                        <select class="form-control" wire:model.live="filterStatus">
                             <option value="">Todos</option>
                             <option value="draft">Borrador</option>
                             <option value="published">Publicada</option>
@@ -93,8 +88,7 @@
                     <div class="col-md-3">
                         <label>Visibilidad</label>
 
-                        <select class="form-control"
-                                wire:model.live="filterVisibility">
+                        <select class="form-control" wire:model.live="filterVisibility">
                             <option value="">Todas</option>
                             <option value="private">Privada</option>
                             <option value="public">Pública</option>
@@ -102,9 +96,8 @@
                     </div>
 
                     <div class="col-md-1 d-flex align-items-end">
-                        <button class="btn btn-default btn-block"
-                                wire:click="$set('search', '')"
-                                title="Limpiar búsqueda">
+                        <button class="btn btn-default btn-block" wire:click="$set('search', '')"
+                            title="Limpiar búsqueda">
                             <i class="fas fa-eraser"></i>
                         </button>
                     </div>
@@ -146,18 +139,15 @@
 
                     <tbody>
                         @forelse ($experiences as $experience)
-
                             <tr wire:key="experience-{{ $experience->id }}">
 
                                 <td class="align-middle">
                                     @if ($experience->tracking_image_url ?? false)
-                                        <img src="{{ $experience->tracking_image_url }}"
-                                             alt="Imagen de seguimiento"
-                                             class="img-thumbnail"
-                                             style="width:55px;height:55px;object-fit:cover;">
+                                        <img src="{{ $experience->tracking_image_url }}" alt="Imagen de seguimiento"
+                                            class="img-thumbnail" style="width:55px;height:55px;object-fit:cover;">
                                     @else
                                         <div class="bg-light text-muted d-flex align-items-center justify-content-center"
-                                             style="width:55px;height:55px;">
+                                            style="width:55px;height:55px;">
                                             <i class="fas fa-image"></i>
                                         </div>
                                     @endif
@@ -180,10 +170,7 @@
                                 </td>
 
                                 <td class="align-middle">
-                                    @if (
-                                        $experience->mind_file &&
-                                        \Illuminate\Support\Facades\Storage::disk('local')->exists($experience->mind_file)
-                                    )
+                                    @if ($experience->mind_file && \Illuminate\Support\Facades\Storage::disk('local')->exists($experience->mind_file))
                                         <span class="badge badge-success">
                                             <i class="fas fa-check mr-1"></i>
                                             .mind disponible
@@ -220,27 +207,51 @@
 
                                 <td class="align-middle text-right">
                                     <a href="{{ route('app.project.ar.viewer', [
-                                            'project' => $project->id,
-                                            'experience' => $experience->id,
-                                        ]) }}"
-                                       class="btn btn-sm btn-outline-success"
-                                       title="Vizualizar">
+                                        'project' => $project->id,
+                                        'experience' => $experience->id,
+                                    ]) }}"
+                                        class="btn btn-sm btn-outline-success" title="Vizualizar">
                                         <i class="fas fa-eye"></i>
                                     </a>
                                     <a href="{{ route('app.project.ar.developer', [
-                                            'project' => $project->id,
-                                            'experience' => $experience->id,
-                                        ]) }}"
-                                       class="btn btn-sm btn-outline-primary"
-                                       title="Editar experiencia en el desarrollador AR">
+                                        'project' => $project->id,
+                                        'experience' => $experience->id,
+                                    ]) }}"
+                                        class="btn btn-sm btn-outline-primary"
+                                        title="Editar experiencia en el desarrollador AR">
                                         <i class="fas fa-edit"></i>
                                     </a>
+                                    {{-- PUBLICAR / DESPUBLICAR --}}
+                                    @if ($experience->status === 'published')
+                                        <button type="button" class="btn btn-sm btn-outline-warning"
+                                            wire:click="togglePublication({{ $experience->id }})"
+                                            wire:confirm="¿Deseas despublicar esta experiencia?" title="Despublicar">
+                                            <i class="fas fa-eye-slash"></i>
+                                        </button>
+                                    @else
+                                        <button type="button" class="btn btn-sm btn-outline-success"
+                                            wire:click="togglePublication({{ $experience->id }})"
+                                            wire:confirm="¿Deseas publicar esta experiencia?" title="Publicar">
+                                            <i class="fas fa-globe"></i>
+                                        </button>
+                                    @endif
 
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-danger"
-                                            wire:click="delete({{ $experience->id }})"
-                                            wire:confirm="¿Eliminar esta experiencia AR y su archivo .mind? Esta acción no se puede deshacer."
-                                            title="Eliminar">
+                                    {{-- COPIAR URL PÚBLICA --}}
+                                    @if ($experience->visibility === 'public' && $experience->status === 'published' && $experience->public_hash)
+                                        <button type="button" class="btn btn-sm btn-outline-info"
+                                            data-url="{{ route('ar.viewer.public', ['hash' => $experience->public_hash]) }}"
+                                            onclick="navigator.clipboard.writeText(this.dataset.url)
+                .then(() => alert('URL pública copiada correctamente.'))
+                .catch(() => prompt('Copia la URL pública:', this.dataset.url))"
+                                            title="Copiar URL pública">
+                                            <i class="fas fa-link"></i>
+                                        </button>
+                                    @endif
+
+                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                        wire:click="delete({{ $experience->id }})"
+                                        wire:confirm="¿Eliminar esta experiencia AR y su archivo .mind? Esta acción no se puede deshacer."
+                                        title="Eliminar">
                                         <i class="fas fa-trash"></i>
                                     </button>
                                 </td>
@@ -259,7 +270,7 @@
                                     </p>
 
                                     <a href="{{ route('app.project.ar.developer', $project) }}"
-                                       class="btn btn-primary btn-sm">
+                                        class="btn btn-primary btn-sm">
                                         <i class="fas fa-plus mr-1"></i>
                                         Crear primera experiencia
                                     </a>
@@ -282,283 +293,261 @@
 
     {{-- MODAL BOOTSTRAP --}}
 
-@if ($showModal)
-    <div class="modal fade show"
-         style="display: block; background: rgba(0,0,0,.5); overflow-y: auto;"
-         tabindex="-1"
-         role="dialog"
-         aria-modal="true"
-         wire:key="ar-experience-modal">
+    @if ($showModal)
+        <div class="modal fade show" style="display: block; background: rgba(0,0,0,.5); overflow-y: auto;"
+            tabindex="-1" role="dialog" aria-modal="true" wire:key="ar-experience-modal">
 
-        <div class="modal-dialog modal-lg"
-             role="document"
-             style="margin-top: 30px; margin-bottom: 30px;">
+            <div class="modal-dialog modal-lg" role="document" style="margin-top: 30px; margin-bottom: 30px;">
 
-            <div class="modal-content">
+                <div class="modal-content">
 
-                <form wire:submit.prevent="save">
+                    <form wire:submit.prevent="save">
 
-                    {{-- CABECERA --}}
-                    <div class="modal-header">
-                        <h5 class="modal-title">
-                            <i class="fas fa-edit mr-2"></i>
-                            Editar experiencia AR
-                        </h5>
+                        {{-- CABECERA --}}
+                        <div class="modal-header">
+                            <h5 class="modal-title">
+                                <i class="fas fa-edit mr-2"></i>
+                                Editar experiencia AR
+                            </h5>
 
-                        <button type="button"
-                                class="close"
-                                wire:click="closeModal">
-                            <span>&times;</span>
-                        </button>
-                    </div>
-
-                    {{-- CUERPO CON SCROLL --}}
-                    <div class="modal-body ar-experience-modal-body">
-
-                        @php
-                            $currentExperience = $editingExperienceId
-                                ? $project->arExperiences()
-                                    ->with('trackingImage')
-                                    ->find($editingExperienceId)
-                                : null;
-                        @endphp
-
-                        <h6 class="text-primary mb-3">
-                            <i class="fas fa-info-circle mr-1"></i>
-                            Información general
-                        </h6>
-
-                        <div class="form-group">
-                            <label>Nombre de la experiencia</label>
-
-                            <input type="text"
-                                   class="form-control @error('name') is-invalid @enderror"
-                                   wire:model="name">
-
-                            @error('name')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
+                            <button type="button" class="close" wire:click="closeModal">
+                                <span>&times;</span>
+                            </button>
                         </div>
 
-                        <div class="form-group">
-                            <label>Imagen de seguimiento</label>
+                        {{-- CUERPO CON SCROLL --}}
+                        <div class="modal-body ar-experience-modal-body">
 
-                            <input type="text"
-                                   class="form-control"
-                                   value="{{ $currentExperience?->trackingImage?->name ?? 'Imagen no disponible' }}"
-                                   disabled>
+                            @php
+                                $currentExperience = $editingExperienceId
+                                    ? $project
+                                        ->arExperiences()
+                                        ->with('trackingImage')
+                                        ->find($editingExperienceId)
+                                    : null;
+                            @endphp
 
-                            <small class="form-text text-muted">
-                                Para cambiar esta imagen será necesario generar nuevamente el tracking.
-                            </small>
-                        </div>
+                            <h6 class="text-primary mb-3">
+                                <i class="fas fa-info-circle mr-1"></i>
+                                Información general
+                            </h6>
 
-                        <div class="form-group">
-                            <label>Modelo BIM</label>
+                            <div class="form-group">
+                                <label>Nombre de la experiencia</label>
 
+                                <input type="text" class="form-control @error('name') is-invalid @enderror"
+                                    wire:model="name">
 
-<select
-    wire:model="modelId"
-    class="form-control"
->
-    <option value="">Seleccionar modelo BIM</option>
+                                @error('name')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
 
-    @foreach ($availableModels as $model)
-        <option value="{{ $model['id'] }}">
-            {{ $model['name'] }}
-        </option>
-    @endforeach
-</select>
+                            <div class="form-group">
+                                <label>Imagen de seguimiento</label>
 
-                            @if ($availableModels->isEmpty())
-                                <small class="text-danger">
-                                    No hay modelos BIM con archivos FRAG disponibles.
+                                <input type="text" class="form-control"
+                                    value="{{ $currentExperience?->trackingImage?->name ?? 'Imagen no disponible' }}"
+                                    disabled>
+
+                                <small class="form-text text-muted">
+                                    Para cambiar esta imagen será necesario generar nuevamente el tracking.
                                 </small>
-                            @endif
-
-                            @error('modelId')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <hr>
-
-                        <h6 class="text-primary mb-3">
-                            <i class="fas fa-expand-arrows-alt mr-1"></i>
-                            Dimensiones del plano
-                        </h6>
-
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label>Ancho (metros)</label>
-                                    <input type="number"
-                                           step="0.0001"
-                                           class="form-control @error('planeWidth') is-invalid @enderror"
-                                           wire:model="planeWidth">
-                                    @error('planeWidth')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
                             </div>
 
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label>Alto (metros)</label>
-                                    <input type="number"
-                                           step="0.0001"
-                                           class="form-control @error('planeHeight') is-invalid @enderror"
-                                           wire:model="planeHeight">
-                                    @error('planeHeight')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                        </div>
+                            <div class="form-group">
+                                <label>Modelo BIM</label>
 
-                        <hr>
 
-                        <h6 class="text-primary mb-3">
-                            <i class="fas fa-arrows-alt mr-1"></i>
-                            Posición del modelo
-                        </h6>
+                                <select wire:model="modelId" class="form-control">
+                                    <option value="">Seleccionar modelo BIM</option>
 
-                        <div class="row">
-                            @foreach (['X' => 'positionX', 'Y' => 'positionY', 'Z' => 'positionZ'] as $axis => $field)
-                                <div class="col-md-4">
-                                    <div class="form-group">
-                                        <label>{{ $axis }}</label>
-                                        <input type="number"
-                                               step="0.001"
-                                               class="form-control @error($field) is-invalid @enderror"
-                                               wire:model="{{ $field }}">
-                                        @error($field)
-                                            <div class="invalid-feedback">{{ $message }}</div>
-                                        @enderror
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
+                                    @foreach ($availableModels as $model)
+                                        <option value="{{ $model['id'] }}">
+                                            {{ $model['name'] }}
+                                        </option>
+                                    @endforeach
+                                </select>
 
-                        <hr>
-
-                        <h6 class="text-primary mb-3">
-                            <i class="fas fa-sync-alt mr-1"></i>
-                            Rotación del modelo (grados)
-                        </h6>
-
-                        <div class="row">
-                            @foreach (['X' => 'rotationX', 'Y' => 'rotationY', 'Z' => 'rotationZ'] as $axis => $field)
-                                <div class="col-md-4">
-                                    <div class="form-group">
-                                        <label>{{ $axis }}</label>
-                                        <input type="number"
-                                               step="0.1"
-                                               class="form-control @error($field) is-invalid @enderror"
-                                               wire:model="{{ $field }}">
-                                        @error($field)
-                                            <div class="invalid-feedback">{{ $message }}</div>
-                                        @enderror
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
-
-                        <div class="form-group">
-                            <label>Escala</label>
-
-                            <input type="number"
-                                   step="0.001"
-                                   class="form-control @error('scale') is-invalid @enderror"
-                                   wire:model="scale">
-
-                            @error('scale')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <hr>
-
-                        <h6 class="text-primary mb-3">
-                            <i class="fas fa-globe mr-1"></i>
-                            Publicación y acceso
-                        </h6>
-
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label>Visibilidad</label>
-
-                                    <select class="form-control @error('visibility') is-invalid @enderror"
-                                            wire:model="visibility">
-                                        <option value="private">Privada</option>
-                                        <option value="public">Pública</option>
-                                    </select>
-
-                                    @error('visibility')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-
-                                    <small class="form-text text-muted">
-                                        Pública: accesible mediante URL.
-                                        Privada: requiere acceso al proyecto.
+                                @if ($availableModels->isEmpty())
+                                    <small class="text-danger">
+                                        No hay modelos BIM con archivos FRAG disponibles.
                                     </small>
+                                @endif
+
+                                @error('modelId')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+
+                            <hr>
+
+                            <h6 class="text-primary mb-3">
+                                <i class="fas fa-expand-arrows-alt mr-1"></i>
+                                Dimensiones del plano
+                            </h6>
+
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label>Ancho (metros)</label>
+                                        <input type="number" step="0.0001"
+                                            class="form-control @error('planeWidth') is-invalid @enderror"
+                                            wire:model="planeWidth">
+                                        @error('planeWidth')
+                                            <div class="invalid-feedback">{{ $message }}</div>
+                                        @enderror
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label>Alto (metros)</label>
+                                        <input type="number" step="0.0001"
+                                            class="form-control @error('planeHeight') is-invalid @enderror"
+                                            wire:model="planeHeight">
+                                        @error('planeHeight')
+                                            <div class="invalid-feedback">{{ $message }}</div>
+                                        @enderror
+                                    </div>
                                 </div>
                             </div>
 
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label>Estado</label>
+                            <hr>
 
-                                    <select class="form-control @error('status') is-invalid @enderror"
+                            <h6 class="text-primary mb-3">
+                                <i class="fas fa-arrows-alt mr-1"></i>
+                                Posición del modelo
+                            </h6>
+
+                            <div class="row">
+                                @foreach (['X' => 'positionX', 'Y' => 'positionY', 'Z' => 'positionZ'] as $axis => $field)
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label>{{ $axis }}</label>
+                                            <input type="number" step="0.001"
+                                                class="form-control @error($field) is-invalid @enderror"
+                                                wire:model="{{ $field }}">
+                                            @error($field)
+                                                <div class="invalid-feedback">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+
+                            <hr>
+
+                            <h6 class="text-primary mb-3">
+                                <i class="fas fa-sync-alt mr-1"></i>
+                                Rotación del modelo (grados)
+                            </h6>
+
+                            <div class="row">
+                                @foreach (['X' => 'rotationX', 'Y' => 'rotationY', 'Z' => 'rotationZ'] as $axis => $field)
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label>{{ $axis }}</label>
+                                            <input type="number" step="0.1"
+                                                class="form-control @error($field) is-invalid @enderror"
+                                                wire:model="{{ $field }}">
+                                            @error($field)
+                                                <div class="invalid-feedback">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+
+                            <div class="form-group">
+                                <label>Escala</label>
+
+                                <input type="number" step="0.001"
+                                    class="form-control @error('scale') is-invalid @enderror" wire:model="scale">
+
+                                @error('scale')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+
+                            <hr>
+
+                            <h6 class="text-primary mb-3">
+                                <i class="fas fa-globe mr-1"></i>
+                                Publicación y acceso
+                            </h6>
+
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label>Visibilidad</label>
+
+                                        <select class="form-control @error('visibility') is-invalid @enderror"
+                                            wire:model="visibility">
+                                            <option value="private">Privada</option>
+                                            <option value="public">Pública</option>
+                                        </select>
+
+                                        @error('visibility')
+                                            <div class="invalid-feedback">{{ $message }}</div>
+                                        @enderror
+
+                                        <small class="form-text text-muted">
+                                            Pública: accesible mediante URL.
+                                            Privada: requiere acceso al proyecto.
+                                        </small>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label>Estado</label>
+
+                                        <select class="form-control @error('status') is-invalid @enderror"
                                             wire:model="status">
-                                        <option value="draft">Borrador</option>
-                                        <option value="published">Publicada</option>
-                                    </select>
+                                            <option value="draft">Borrador</option>
+                                            <option value="published">Publicada</option>
+                                        </select>
 
-                                    @error('status')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
+                                        @error('status')
+                                            <div class="invalid-feedback">{{ $message }}</div>
+                                        @enderror
+                                    </div>
                                 </div>
                             </div>
+
+                            <div class="alert alert-info mb-0">
+                                <i class="fas fa-info-circle mr-1"></i>
+                                Los cambios no modifican ni regeneran el archivo .mind.
+                            </div>
+
                         </div>
 
-                        <div class="alert alert-info mb-0">
-                            <i class="fas fa-info-circle mr-1"></i>
-                            Los cambios no modifican ni regeneran el archivo .mind.
-                        </div>
+                        {{-- PIE --}}
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-default" wire:click="closeModal">
+                                Cancelar
+                            </button>
 
-                    </div>
-
-                    {{-- PIE --}}
-                    <div class="modal-footer">
-                        <button type="button"
-                                class="btn btn-default"
-                                wire:click="closeModal">
-                            Cancelar
-                        </button>
-
-                        <button type="submit"
-                                class="btn btn-primary"
-                                wire:loading.attr="disabled"
+                            <button type="submit" class="btn btn-primary" wire:loading.attr="disabled"
                                 wire:target="save">
 
-                            <span wire:loading.remove wire:target="save">
-                                <i class="fas fa-save mr-1"></i>
-                                Guardar cambios
-                            </span>
+                                <span wire:loading.remove wire:target="save">
+                                    <i class="fas fa-save mr-1"></i>
+                                    Guardar cambios
+                                </span>
 
-                            <span wire:loading wire:target="save">
-                                <i class="fas fa-spinner fa-spin mr-1"></i>
-                                Guardando...
-                            </span>
-                        </button>
-                    </div>
+                                <span wire:loading wire:target="save">
+                                    <i class="fas fa-spinner fa-spin mr-1"></i>
+                                    Guardando...
+                                </span>
+                            </button>
+                        </div>
 
-                </form>
+                    </form>
+                </div>
             </div>
         </div>
-    </div>
-@endif
+    @endif
 
 </div>

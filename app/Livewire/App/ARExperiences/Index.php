@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Illuminate\Support\Str;
 
 class Index extends Component
 {
@@ -223,40 +224,40 @@ class Index extends Component
      * Modelos del proyecto que tienen un FRAG disponible.
      */
 
-/**
- * Modelos del proyecto que tienen un FRAG disponible.
- * Utiliza exactamente la misma lógica del desarrollador AR.
- */
-private function availableModels()
-{
-    return $this->project->models()
-        ->with('model')
-        ->get()
-        ->filter(function (Model3D $model) {
-            $attachment = $model->model;
+    /**
+     * Modelos del proyecto que tienen un FRAG disponible.
+     * Utiliza exactamente la misma lógica del desarrollador AR.
+     */
+    private function availableModels()
+    {
+        return $this->project->models()
+                             ->with('model')
+                             ->get()
+                             ->filter(function (Model3D $model) {
+                                 $attachment = $model->model;
 
-            if (!$attachment || $attachment->type !== 'ifc') {
-                return false;
-            }
+                                 if (!$attachment || $attachment->type !== 'ifc') {
+                                     return false;
+                                 }
 
-            $filename = pathinfo(
-                $attachment->file,
-                PATHINFO_FILENAME
-            );
+                                 $filename = pathinfo(
+                                     $attachment->file,
+                                     PATHINFO_FILENAME
+                                 );
 
-            $fragPath = "projects/{$this->project->id}/{$filename}.frag";
+                                 $fragPath = "projects/{$this->project->id}/{$filename}.frag";
 
-            return Storage::disk('local')->exists($fragPath);
-        })
-        ->map(function (Model3D $model) {
-            return [
-                'id' => $model->id,
-                'name' => $model->name,
-                'attachment_id' => $model->model->id,
-            ];
-        })
-        ->values();
-}
+                                 return Storage::disk('local')->exists($fragPath);
+                             })
+                             ->map(function (Model3D $model) {
+                                 return [
+                                     'id' => $model->id,
+                                     'name' => $model->name,
+                                     'attachment_id' => $model->model->id,
+                                 ];
+                             })
+                             ->values();
+    }
 
     private function resetForm(): void
     {
@@ -285,6 +286,53 @@ private function availableModels()
 
         $this->visibility = 'private';
         $this->status = 'draft';
+    }
+
+    public function togglePublication(int $id): void
+    {
+        Gate::authorize('view', $this->project);
+
+        $experience = $this->findExperience($id);
+
+        // Si ya está publicada, la pasamos a borrador.
+        if ($experience->status === 'published') {
+            $experience->update([
+                'status' => 'draft',
+            ]);
+
+            session()->flash(
+                'success',
+                'La experiencia AR ha sido despublicada.'
+            );
+
+            return;
+        }
+
+        // Comprobar que existe el archivo MindAR.
+        if (
+            !$experience->mind_file ||
+            !Storage::disk('local')->exists($experience->mind_file)
+        ) {
+            session()->flash(
+                'error',
+                'No se puede publicar: el archivo .mind no está disponible.'
+            );
+
+            return;
+        }
+
+        // Generar hash si todavía no existe.
+        if (!$experience->public_hash) {
+            $experience->public_hash = Str::random(64);
+        }
+
+        $experience->status = 'published';
+        $experience->save();
+
+        session()->flash(
+            'success',
+            'La experiencia AR ha sido publicada correctamente.'
+        );
     }
 
     public function render()
