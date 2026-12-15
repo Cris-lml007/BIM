@@ -219,6 +219,14 @@
                                 </td>
 
                                 <td class="align-middle text-right">
+                                    <a href="{{ route('app.project.ar.viewer', [
+                                            'project' => $project->id,
+                                            'experience' => $experience->id,
+                                        ]) }}"
+                                       class="btn btn-sm btn-outline-success"
+                                       title="Vizualizar">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
                                     <a href="{{ route('app.project.ar.developer', [
                                             'project' => $project->id,
                                             'experience' => $experience->id,
